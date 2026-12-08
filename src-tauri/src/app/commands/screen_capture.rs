@@ -158,7 +158,11 @@ pub async fn screen_capture_confirm(
 pub async fn screen_capture_cancel(
     app: tauri::AppHandle,
     state: tauri::State<'_, SharedCaptureState>,
+    session_id: Option<u64>,
 ) -> Result<(), String> {
+    if session_id.is_some_and(|id| get_session(&state).is_none_or(|session| session.session_id != id)) {
+        return Ok(());
+    }
     hide_capture_windows(&app);
     clear_session(&state);
     Ok(())

@@ -405,8 +405,20 @@ export function ProgressBarSettingsPanel({
                   <div className="preview-wave-track">
                     <svg className="preview-wave-svg" viewBox="0 0 160 20" fill="none">
                       <rect x="0" y="9" width="160" height="2" fill="rgba(69,26,3,0.9)" />
-                      <rect x="0" y="8" width="96" height="4" fill="#ef4444" />
-                      <rect x="0" y="9" width="96" height="2" fill="#7f1d1d" />
+                      <defs>
+                        <linearGradient id="fire-preview-active" x1="0" y1="0" x2="96" y2="0" gradientUnits="userSpaceOnUse">
+                          <stop offset="0" stopColor="#7f1d1d" />
+                          <stop offset="1" stopColor="#ef4444" />
+                        </linearGradient>
+                        <radialGradient id="fire-preview-flame">
+                          <stop offset="0" stopColor="#facc15" />
+                          <stop offset="0.35" stopColor="#f97316" stopOpacity="0.8" />
+                          <stop offset="0.7" stopColor="#ef4444" stopOpacity="0.3" />
+                          <stop offset="1" stopColor="#ef4444" stopOpacity="0" />
+                        </radialGradient>
+                      </defs>
+                      <rect x="0" y="8" width="96" height="4" fill="url(#fire-preview-active)" />
+                      <ellipse cx="96" cy="8" rx="8" ry="7" fill="url(#fire-preview-flame)" />
                       <circle cx="92" cy="7" r="3" fill="#f97316" opacity="0.9" />
                       <circle cx="88" cy="4" r="2.2" fill="#facc15" opacity="0.85" />
                       <circle cx="84" cy="2" r="1.6" fill="#ef4444" opacity="0.7" />
@@ -441,8 +453,19 @@ export function ProgressBarSettingsPanel({
                       <rect x="0" y="5" width="20" height="10" fill="#cbd5e1" />
                       <rect x="5" y="4" width="4" height="12" fill="#475569" />
                       <rect x="15" y="4" width="2" height="12" fill="#475569" />
-                      <rect x="20" y="6" width="78" height="8" fill="#ef4444" filter="drop-shadow(0 0 6px #ef4444)" />
-                      <rect x="20" y="8" width="78" height="4" fill="#fca5a5" />
+                      <defs>
+                        <linearGradient id="laser-preview-halo" x1="0" y1="0" x2="0" y2="20" gradientUnits="userSpaceOnUse">
+                          <stop offset="0" stopColor="#ef4444" stopOpacity="0" />
+                          <stop offset="0.15" stopColor="#ef4444" stopOpacity="0.16" />
+                          <stop offset="0.35" stopColor="#ef4444" stopOpacity="0.56" />
+                          <stop offset="0.5" stopColor="#ef4444" stopOpacity="0.8" />
+                          <stop offset="0.65" stopColor="#ef4444" stopOpacity="0.56" />
+                          <stop offset="0.85" stopColor="#ef4444" stopOpacity="0.16" />
+                          <stop offset="1" stopColor="#ef4444" stopOpacity="0" />
+                        </linearGradient>
+                      </defs>
+                      <rect x="20" y="0" width="78" height="20" fill="url(#laser-preview-halo)" />
+                      <rect x="20" y="8" width="78" height="4" fill="#ff5b5b" />
                       <rect x="20" y="9" width="76" height="2" fill="#ffffff" />
                       <circle cx="97" cy="10" r="2.5" fill="#ffffff" opacity="0.9" />
                     </svg>

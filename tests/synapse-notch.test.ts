@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import { actionAt, itemAtSlot, isVaultSelfDrop, type VaultItem } from "../src/app/ui/synapse-notch/model";
+import { loadDropZonePreferences } from "../src/app/useSystemSettings";
 
 test("Synapse rechaza sus propios archivos y admite archivos externos", () => {
   const item: VaultItem = { id: "foto", name: "Foto.png", path: "C:\\Cache\\Foto.png", kind: "image", size: 3, pinned: false, addedAt: 1 };
@@ -34,4 +35,42 @@ test("durante el arrastre cada destino ocupa toda la altura desplegada", () => {
   expect(actionAt(300, 115, 600, 1, true)).toBe("temporary");
   expect(actionAt(590, 115, 600, 1, true)).toBe("phone");
   expect(actionAt(885, 170, 600, 1.5, true)).toBe("phone");
+});
+
+test("ocultar la barra Synapse en pantalla completa está activo por defecto", () => {
+  const originalStorage = globalThis.localStorage;
+  const store = new Map<string, string>();
+  Object.defineProperty(globalThis, "localStorage", {
+    configurable: true,
+    value: {
+      getItem: (key: string) => store.get(key) ?? null,
+      setItem: (key: string, value: string) => {
+        store.set(key, value);
+      },
+      removeItem: (key: string) => {
+        store.delete(key);
+      },
+      clear: () => {
+        store.clear();
+      },
+    },
+  });
+
+  try {
+    expect(loadDropZonePreferences().hideInFullscreen).toBe(true);
+
+    store.set("prisma.system-settings.v1", JSON.stringify({ systemDropZoneEnabled: true }));
+    expect(loadDropZonePreferences().hideInFullscreen).toBe(true);
+
+    store.set(
+      "prisma.system-settings.v1",
+      JSON.stringify({ systemDropZoneEnabled: true, systemDropZoneHideInFullscreen: false }),
+    );
+    expect(loadDropZonePreferences().hideInFullscreen).toBe(false);
+  } finally {
+    Object.defineProperty(globalThis, "localStorage", {
+      configurable: true,
+      value: originalStorage,
+    });
+  }
 });

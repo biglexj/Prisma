@@ -1,4 +1,5 @@
 #!/usr/bin/env bun
+import { publishRelease } from "../../Scripts/releases/aurora-publisher.ts";
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { resolve, join } from "node:path";
@@ -28,9 +29,11 @@ const appVersion = pkg.version;
 const appName = "Prisma";
 const repository = "biglexj/Prisma";
 
-const help = `Prisma: mise <dev|build|release|publish> [opciones]
+const help = `Prisma: mise <dev|build|check|test|release|publish> [opciones]
   dev      Ejecutar en modo desarrollo (Tauri v2 + Vite).
   build    Compilar frontend y binario de escritorio sin generar instalador.
+  check    Verificar tipos TypeScript (tsc) y compilar el backend Rust (cargo check).
+  test     Ejecutar pruebas unitarias (bun test).
   release  Generar instalador Inno Setup y artefactos locales en release/.
   publish  [github|all] Publicar en GitHub y sincronizar ficha en Aurora.
   --plan   Mostrar los comandos o el plan sin ejecutar acciones ni escribir.
@@ -39,6 +42,8 @@ const help = `Prisma: mise <dev|build|release|publish> [opciones]
 Ejemplos:
   mise dev
   mise dev --plan
+  mise check --plan
+  mise test --plan
   mise build --plan
   mise release --plan
   mise publish --plan
@@ -147,9 +152,6 @@ export async function main(args = Bun.argv.slice(2)): Promise<number> {
         return 0;
     }
 
-    if (action === "publish") {
-        return handlePublish(rest);
-    }
 
     const isPlan = rest.includes("--plan");
 
@@ -178,16 +180,53 @@ export async function main(args = Bun.argv.slice(2)): Promise<number> {
         return (await child.exited) ?? 0;
     }
 
+    if (action === "check") {
+        const cmdFe = ["bunx", "tsc", "--noEmit"];
+        const cmdBe = ["cargo", "check", "--manifest-path", "src-tauri/Cargo.toml"];
+        console.log(`check ${appName}\nDirectorio: ${root}\nComando: ${cmdFe.join(" ")} && ${cmdBe.join(" ")}`);
+        if (isPlan) return 0;
+        const resFe = runCmdSync(cmdFe);
+        if (resFe.code !== 0) {
+            console.error(resFe.stderr || resFe.stdout);
+            throw new Error(`Fallo en tsc --noEmit (código ${resFe.code})`);
+        }
+        const child = Bun.spawn(cmdBe, { cwd: root, stdin: "inherit", stdout: "inherit", stderr: "inherit" });
+        return (await child.exited) ?? 0;
+    }
+
+    if (action === "test") {
+        const cmd = ["bun", "test"];
+        console.log(`test ${appName}\nDirectorio: ${root}\nComando: ${cmd.join(" ")}`);
+        if (isPlan) return 0;
+        const child = Bun.spawn(cmd, { cwd: root, stdin: "inherit", stdout: "inherit", stderr: "inherit" });
+        return (await child.exited) ?? 0;
+    }
+
     if (action === "release") {
-        const psArgs = [
-            "powershell", "-NoProfile", "-ExecutionPolicy", "Bypass",
-            "-File", "./scripts/release/build-release.ps1", "-LocalOnly", "-SkipTests",
-        ];
+        const psArgs = ["powershell","-NoProfile","-ExecutionPolicy","Bypass","-File","./scripts/release/build-release.ps1","-LocalOnly","-SkipTests"];
         console.log(`release ${appName}\nDirectorio: ${root}\nComando: ${psArgs.join(" ")}`);
         if (isPlan) return 0;
 
         const child = Bun.spawn(psArgs, { cwd: root, stdin: "inherit", stdout: "inherit", stderr: "inherit" });
         return (await child.exited) ?? 0;
+    }
+
+    if (action === "publish") {
+        return publishRelease({
+            slug: "prisma",
+            appName: "Prisma",
+            repository: "biglexj/Prisma",
+            version: appVersion,
+            versionCode: 20000 + Number(appVersion.split(".")[2] || 0),
+            projectRoot: root,
+            primaryAssetPattern: new RegExp(`^Prisma_${appVersion}-setup\\.exe$`, "i"),
+            build: async (isPlan) => {
+                const psArgs = ["powershell","-NoProfile","-ExecutionPolicy","Bypass","-File","./scripts/release/build-release.ps1","-LocalOnly","-SkipTests"];
+                if (isPlan) return 0;
+                const child = Bun.spawn(psArgs, { cwd: root, stdin: "inherit", stdout: "inherit", stderr: "inherit" });
+                return (await child.exited) ?? 0;
+            }
+        }, rest);
     }
 
     throw new Error(`Acción desconocida: ${action}. Usa mise dev, mise build, mise release o mise publish.`);

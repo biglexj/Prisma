@@ -436,50 +436,224 @@ pub fn window_hide_to_background(app: tauri::AppHandle, pause_video: bool) -> Re
     Ok(())
 }
 
+/// Pre-maximiza la ventana principal mientras permanece oculta (cloaked en DWM)
+/// para que WebView2 haga su primer layout ya en tamaño maximizado y nunca
+/// aparezca un marco mediano al arrancar.
+pub fn prepare_main_window_maximized(main_window: &tauri::WebviewWindow) {
+    record_main_window_maximized(true);
+
+    #[cfg(windows)]
+    {
+        if let Ok(hwnd) = main_window.hwnd() {
+            use windows::Win32::Foundation::{BOOL, HWND};
+            use windows::Win32::Graphics::Dwm::{
+                DwmSetWindowAttribute, DWMWA_CLOAK, DWMWA_TRANSITIONS_FORCEDISABLED,
+            };
+            use windows::Win32::UI::WindowsAndMessaging::{
+                GetWindowPlacement, IsWindowVisible, SetWindowPlacement, SW_SHOWMAXIMIZED,
+                WINDOWPLACEMENT,
+            };
+
+            let win_hwnd = HWND(hwnd.0);
+            unsafe {
+                if !IsWindowVisible(win_hwnd).as_bool() {
+                    let disable = BOOL(1);
+                    let _ = DwmSetWindowAttribute(
+                        win_hwnd,
+                        DWMWA_TRANSITIONS_FORCEDISABLED,
+                        &disable as *const _ as *const std::ffi::c_void,
+                        std::mem::size_of_val(&disable) as u32,
+                    );
+                    let cloak = BOOL(1);
+                    let _ = DwmSetWindowAttribute(
+                        win_hwnd,
+                        DWMWA_CLOAK,
+                        &cloak as *const _ as *const std::ffi::c_void,
+                        std::mem::size_of_val(&cloak) as u32,
+                    );
+
+                    let mut wp = WINDOWPLACEMENT {
+                        length: std::mem::size_of::<WINDOWPLACEMENT>() as u32,
+                        ..Default::default()
+                    };
+                    if GetWindowPlacement(win_hwnd, &mut wp).is_ok() {
+                        wp.showCmd = SW_SHOWMAXIMIZED.0 as u32;
+                        let _ = SetWindowPlacement(win_hwnd, &wp);
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Muestra la ventana principal sin pasar por un estado intermedio restaurado
+/// ni animaciones de expansión desde ventana mediana en Windows.
+pub fn show_main_window(main_window: &tauri::WebviewWindow, maximize: bool) {
+    if maximize {
+        record_main_window_maximized(true);
+    }
+
+    #[cfg(windows)]
+    {
+        if let Ok(hwnd) = main_window.hwnd() {
+            use windows::Win32::Foundation::{BOOL, HWND};
+            use windows::Win32::Graphics::Dwm::{
+                DwmFlush, DwmSetWindowAttribute, DWMWA_CLOAK, DWMWA_TRANSITIONS_FORCEDISABLED,
+            };
+            use windows::Win32::System::Threading::{AttachThreadInput, GetCurrentThreadId};
+            use windows::Win32::UI::WindowsAndMessaging::{
+                BringWindowToTop, GetForegroundWindow, GetWindowPlacement,
+                GetWindowThreadProcessId, IsWindowVisible, IsZoomed, SetForegroundWindow,
+                SetWindowPlacement, ShowWindow, SW_RESTORE, SW_SHOW, SW_SHOWMAXIMIZED,
+                WINDOWPLACEMENT,
+            };
+
+            let raw_hwnd = hwnd.0 as isize;
+            let win_hwnd = HWND(raw_hwnd as *mut std::ffi::c_void);
+            let needs_cloak = unsafe { !IsWindowVisible(win_hwnd).as_bool() }
+                || (maximize && unsafe { !IsZoomed(win_hwnd).as_bool() });
+
+            if needs_cloak {
+                unsafe {
+                    let disable = BOOL(1);
+                    let _ = DwmSetWindowAttribute(
+                        win_hwnd,
+                        DWMWA_TRANSITIONS_FORCEDISABLED,
+                        &disable as *const _ as *const std::ffi::c_void,
+                        std::mem::size_of_val(&disable) as u32,
+                    );
+                    let cloak = BOOL(1);
+                    let _ = DwmSetWindowAttribute(
+                        win_hwnd,
+                        DWMWA_CLOAK,
+                        &cloak as *const _ as *const std::ffi::c_void,
+                        std::mem::size_of_val(&cloak) as u32,
+                    );
+                }
+            }
+
+            if maximize {
+                unsafe {
+                    let mut wp = WINDOWPLACEMENT {
+                        length: std::mem::size_of::<WINDOWPLACEMENT>() as u32,
+                        ..Default::default()
+                    };
+                    if GetWindowPlacement(win_hwnd, &mut wp).is_ok() {
+                        wp.showCmd = SW_SHOWMAXIMIZED.0 as u32;
+                        let _ = SetWindowPlacement(win_hwnd, &wp);
+                    }
+                }
+                // Sincronizar los flags internos de `tao` mientras la ventana sigue cloaked
+                // para que posteriores `hide()` / `is_maximized()` funcionen con fidelidad.
+                let _ = main_window.show();
+                let _ = main_window.maximize();
+            } else {
+                if main_window.is_minimized().unwrap_or(false) {
+                    let _ = main_window.unminimize();
+                }
+                let _ = main_window.show();
+            }
+
+            let win_clone = main_window.clone();
+            let scheduled = main_window.run_on_main_thread(move || {
+                let win_hwnd = HWND(raw_hwnd as *mut std::ffi::c_void);
+                unsafe {
+                    let show_cmd = if maximize {
+                        SW_SHOWMAXIMIZED
+                    } else if win_clone.is_minimized().unwrap_or(false) {
+                        SW_RESTORE
+                    } else {
+                        SW_SHOW
+                    };
+
+                    if !maximize || !IsZoomed(win_hwnd).as_bool() || !IsWindowVisible(win_hwnd).as_bool() {
+                        let _ = ShowWindow(win_hwnd, show_cmd);
+                    }
+                    if maximize && !IsZoomed(win_hwnd).as_bool() {
+                        let _ = ShowWindow(win_hwnd, SW_SHOWMAXIMIZED);
+                    }
+
+                    let fg_hwnd = GetForegroundWindow();
+                    let fg_thread = GetWindowThreadProcessId(fg_hwnd, None);
+                    let current_thread = GetCurrentThreadId();
+                    if fg_thread != current_thread && fg_thread != 0 {
+                        let _ = AttachThreadInput(fg_thread, current_thread, true);
+                        let _ = SetForegroundWindow(win_hwnd);
+                        let _ = BringWindowToTop(win_hwnd);
+                        let _ = AttachThreadInput(fg_thread, current_thread, false);
+                    } else {
+                        let _ = SetForegroundWindow(win_hwnd);
+                        let _ = BringWindowToTop(win_hwnd);
+                    }
+
+                    let _ = DwmFlush();
+                    let uncloak = BOOL(0);
+                    let _ = DwmSetWindowAttribute(
+                        win_hwnd,
+                        DWMWA_CLOAK,
+                        &uncloak as *const _ as *const std::ffi::c_void,
+                        std::mem::size_of_val(&uncloak) as u32,
+                    );
+                }
+                let _ = win_clone.set_focus();
+
+                // Reactivar las transiciones DWM tras revelar el primer fotograma maximizado.
+                std::thread::spawn(move || {
+                    std::thread::sleep(std::time::Duration::from_millis(80));
+                    let win_hwnd = HWND(raw_hwnd as *mut std::ffi::c_void);
+                    unsafe {
+                        let enable = BOOL(0);
+                        let _ = DwmSetWindowAttribute(
+                            win_hwnd,
+                            DWMWA_TRANSITIONS_FORCEDISABLED,
+                            &enable as *const _ as *const std::ffi::c_void,
+                            std::mem::size_of_val(&enable) as u32,
+                        );
+                    }
+                });
+            });
+
+            if scheduled.is_err() {
+                unsafe {
+                    let uncloak = BOOL(0);
+                    let _ = DwmSetWindowAttribute(
+                        win_hwnd,
+                        DWMWA_CLOAK,
+                        &uncloak as *const _ as *const std::ffi::c_void,
+                        std::mem::size_of_val(&uncloak) as u32,
+                    );
+                    let enable = BOOL(0);
+                    let _ = DwmSetWindowAttribute(
+                        win_hwnd,
+                        DWMWA_TRANSITIONS_FORCEDISABLED,
+                        &enable as *const _ as *const std::ffi::c_void,
+                        std::mem::size_of_val(&enable) as u32,
+                    );
+                }
+            }
+            return;
+        }
+    }
+
+    if maximize {
+        let _ = main_window.maximize();
+        let _ = main_window.show();
+    } else {
+        if main_window.is_minimized().unwrap_or(false) {
+            let _ = main_window.unminimize();
+        }
+        let _ = main_window.show();
+    }
+    let _ = main_window.set_focus();
+}
+
 #[tauri::command]
 pub fn window_restore_from_background(app: tauri::AppHandle) -> Result<(), String> {
     use tauri::Manager;
 
     if let Some(main_window) = app.get_webview_window("main") {
         let was_max = is_main_window_was_maximized();
-        let _ = main_window.unminimize();
-        let _ = main_window.show();
-        if was_max {
-            let _ = main_window.maximize();
-        }
-        let _ = main_window.set_focus();
-
-        #[cfg(windows)]
-        {
-            if let Ok(hwnd) = main_window.hwnd() {
-                use windows::Win32::Foundation::HWND;
-                use windows::Win32::UI::WindowsAndMessaging::{
-                    BringWindowToTop, GetForegroundWindow, GetWindowThreadProcessId,
-                    SetForegroundWindow, ShowWindow, SW_MAXIMIZE, SW_RESTORE,
-                };
-                use windows::Win32::System::Threading::{AttachThreadInput, GetCurrentThreadId};
-
-                let win_hwnd = HWND(hwnd.0);
-                let show_cmd = if was_max { SW_MAXIMIZE } else { SW_RESTORE };
-                unsafe {
-                    let fg_hwnd = GetForegroundWindow();
-                    let fg_thread = GetWindowThreadProcessId(fg_hwnd, None);
-                    let current_thread = GetCurrentThreadId();
-
-                    if fg_thread != current_thread && fg_thread != 0 {
-                        let _ = AttachThreadInput(fg_thread, current_thread, true);
-                        let _ = ShowWindow(win_hwnd, show_cmd);
-                        let _ = SetForegroundWindow(win_hwnd);
-                        let _ = BringWindowToTop(win_hwnd);
-                        let _ = AttachThreadInput(fg_thread, current_thread, false);
-                    } else {
-                        let _ = ShowWindow(win_hwnd, show_cmd);
-                        let _ = SetForegroundWindow(win_hwnd);
-                        let _ = BringWindowToTop(win_hwnd);
-                    }
-                }
-            }
-        }
+        show_main_window(&main_window, was_max);
     }
     Ok(())
 }

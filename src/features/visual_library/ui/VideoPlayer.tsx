@@ -1713,7 +1713,7 @@ export function VideoPlayer({
               </button>
               {onOpenEqualizer && (
                 <button
-                  aria-label="Abrir Ecualizador & Procesador DSP de Audio"
+                  aria-label="Abrir el ecualizador"
                   className="video-top-btn is-icon-only"
                   onClick={() => {
                     if (document.fullscreenElement) {
@@ -1721,7 +1721,7 @@ export function VideoPlayer({
                     }
                     onOpenEqualizer();
                   }}
-                  title="Abrir Ecualizador & Procesador DSP de Audio"
+                  title="Abrir el ecualizador"
                 >
                   <Icon name="equalizer" />
                 </button>
@@ -2169,7 +2169,7 @@ export function VideoPlayer({
             <button
               className="video-icon-btn"
               onClick={handleOneShotShuffle}
-              title="Barajar cola aleatoriamente (S)"
+              title="Barajar cola"
             >
               <Icon name="shuffle" />
             </button>
@@ -2347,7 +2347,7 @@ export function VideoPlayer({
                   setShowAudioMenu(!showAudioMenu);
                   setShowSubMenu(false);
                 }}
-                title="Pistas de audio y canales (B)"
+                title="Pistas de audio"
               >
                 <Icon name="disc" />
               </button>
@@ -2422,7 +2422,7 @@ export function VideoPlayer({
               aria-label="Picture-in-Picture (Ventana flotante) (U)"
               className={`video-icon-btn ${isPipActive ? "is-active" : ""}`}
               onClick={togglePiP}
-              title="Picture-in-Picture (Ventana flotante) (U)"
+              title="Ventana flotante"
             >
               <Icon name="pip" />
             </button>

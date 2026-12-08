@@ -103,7 +103,7 @@ export function AppSidebar({
     { key: "prisma_upscaler", item: { icon: "expand", label: "Upscaler IA", view: "prisma_upscaler" } },
     {
       key: "wallpapers",
-      item: { icon: "sparkles" as IconName, label: "Wallpapers Aurora", view: "wallpapers" },
+      item: { icon: "sparkles" as IconName, label: "Wallpapers", view: "wallpapers" },
     },
   ];
 

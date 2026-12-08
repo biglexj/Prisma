@@ -1,7 +1,7 @@
 {
-  "version": "2.0.2",
-  "reviewedCommit": "0a60eef",
+  "version": "2.0.4",
+  "reviewedCommit": "b898a35",
   "template": "BiglexModernUI.iss",
-  "sha256": "a1f1eb7bedc2224a93b22ae8de6167d083aa63a6be4d46151d08c101ab3fb12e",
-  "reason": "Plantilla unificada compartida propagada desde el instalador de referencia Prisma 2.0.0."
+  "sha256": "b898a359e28685235c35b6776a230d5368823a5af321e500ab3f511d57d41a6b",
+  "reason": "Sincronizada con Scripts/tools/inno/BiglexModernUI.iss (incluye ModernPreparingLayout para aplicaciones abiertas)."
 }

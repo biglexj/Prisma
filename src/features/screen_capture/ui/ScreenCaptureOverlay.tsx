@@ -1,7 +1,16 @@
 import { getCaptureFormat } from "../../../shared/captureFormat";
+import { annotationBarPlacement } from "../model/annotationBarPlacement";
+import {
+  clientToPhysical,
+  overlayScale,
+  physicalPointToCss,
+  physicalRectToCss,
+  physicalRectToCssSpace,
+} from "../model/overlayCoordinates";
 import { useEffect, useState, useRef, useCallback, useMemo } from "react";
 import { latestTargetQuery } from "../model/latestTargetQuery";
 import { CapturePointer } from "../model/pointerCapture";
+import { convertFileSrc } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { save } from "@tauri-apps/plugin-dialog";
@@ -33,7 +42,15 @@ import "./screen-capture.css";
 
 export function ScreenCaptureOverlay() {
   const [session, setSession] = useState<CaptureSessionInit | null>(null);
+  const [viewportSize, setViewportSize] = useState(() => ({
+    width: typeof window !== "undefined" ? window.innerWidth : 0,
+    height: typeof window !== "undefined" ? window.innerHeight : 0,
+    devicePixelRatio: typeof window !== "undefined" ? window.devicePixelRatio || 1 : 1,
+  }));
   const snapshotImageRef = useRef<HTMLImageElement | null>(null);
+  const snapshotUrl = session?.intent === "image"
+    ? convertFileSrc(`${session.sessionId}.png`, "capture-snapshot")
+    : null;
   const [phase, setPhase] = useState<"selecting" | "annotating">("selecting");
   const [mode, setMode] = useState<CaptureMode>(() => lastCaptureMode());
   const [activeTarget, setActiveTarget] = useState<DetectedTarget | null>(null);
@@ -303,6 +320,27 @@ export function ScreenCaptureOverlay() {
     setCurrentAnnotation(null);
   }, []);
 
+  useEffect(() => {
+    const syncViewport = () => {
+      setViewportSize({
+        width: window.innerWidth,
+        height: window.innerHeight,
+        devicePixelRatio: window.devicePixelRatio || 1,
+      });
+    };
+    syncViewport();
+    window.addEventListener("resize", syncViewport);
+    return () => window.removeEventListener("resize", syncViewport);
+  }, []);
+
+  const pointerToPhysical = useCallback((clientX: number, clientY: number) => {
+    return clientToPhysical(clientX, clientY, sessionRef.current, {
+      width: window.innerWidth,
+      height: window.innerHeight,
+      devicePixelRatio: window.devicePixelRatio || 1,
+    });
+  }, []);
+
   // Mostrar y tomar el foco solo cuando la imagen congelada ya esté decodificada.
   // Así el cierre de Inicio o de un menú no cambia el fondo durante el recorte.
   useEffect(() => {
@@ -310,17 +348,18 @@ export function ScreenCaptureOverlay() {
     let disposed = false;
     const prepare = async () => {
       try {
-        if (session.intent !== "video" && session.snapshotDataUrl) {
+        if (session.intent === "image") {
           const image = snapshotImageRef.current;
           if (!image) throw new Error("No se encontró el fondo de la captura");
           await image.decode();
         }
         if (!disposed) await screenCaptureClient.overlayReady(session.sessionId);
       } catch (error) {
-        if (disposed) return;
+        if (disposed || sessionRef.current !== session) return;
         console.error("No se pudo mostrar la captura congelada", error);
-        clearCaptureView();
-        void screenCaptureClient.cancelCapture().catch(() => {});
+        void screenCaptureClient.cancelCapture(session.sessionId).then(() => {
+          if (sessionRef.current === session) clearCaptureView();
+        }).catch(() => {});
       }
     };
     void prepare();
@@ -837,8 +876,7 @@ export function ScreenCaptureOverlay() {
       if (phase !== "selecting") return;
       const sess = sessionRef.current;
       const currentMode = modeRef.current;
-      const screenX = e.screenX;
-      const screenY = e.screenY;
+      const { x: screenX, y: screenY } = pointerToPhysical(e.clientX, e.clientY);
 
       if (currentMode === "eyedropper") {
         try {
@@ -909,14 +947,14 @@ export function ScreenCaptureOverlay() {
     // El desplazamiento/zoom con lápiz o dedo se evita con `touch-action: none`.
 
     if (mode === "freeform") {
-      const first = { x: e.screenX, y: e.screenY };
+      const first = pointerToPhysical(e.clientX, e.clientY);
       lassoPointsRef.current = [first];
       setLassoPoints([first]);
       return;
     }
 
     if (mode === "rect") {
-      const start = { x: e.screenX, y: e.screenY };
+      const start = pointerToPhysical(e.clientX, e.clientY);
       dragStateRef.current = { active: true, start };
       selectionRectRef.current = null;
       setIsDragging(true);
@@ -952,9 +990,10 @@ export function ScreenCaptureOverlay() {
     if (mode === "rect") {
       // Se lee el ref: con lápiz, el `pointerup` puede llegar antes de que React
       // haya aplicado el último `setSelectionRect`.
+      const { x: endX, y: endY } = pointerToPhysical(e.clientX, e.clientY);
       const rect = start ? {
-        x: Math.min(start.x, e.screenX), y: Math.min(start.y, e.screenY),
-        width: Math.abs(e.screenX - start.x), height: Math.abs(e.screenY - start.y),
+        x: Math.min(start.x, endX), y: Math.min(start.y, endY),
+        width: Math.abs(endX - start.x), height: Math.abs(endY - start.y),
       } : null;
       if (rect && rect.width >= 10 && rect.height >= 10) {
         // El rectángulo queda seleccionado y listo: Ctrl+C lo copia al instante
@@ -977,10 +1016,11 @@ export function ScreenCaptureOverlay() {
     try {
       e.currentTarget.setPointerCapture(e.pointerId);
     } catch {}
+    const startPt = pointerToPhysical(e.clientX, e.clientY);
     resizeRef.current = {
       handle,
-      startScreenX: e.screenX,
-      startScreenY: e.screenY,
+      startScreenX: startPt.x,
+      startScreenY: startPt.y,
       startRect: { x: rect.x, y: rect.y, width: rect.width, height: rect.height },
     };
   };
@@ -988,8 +1028,9 @@ export function ScreenCaptureOverlay() {
   const handleResizePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
     if (!resizeRef.current) return;
     const { handle, startScreenX, startScreenY, startRect } = resizeRef.current;
-    const dx = e.screenX - startScreenX;
-    const dy = e.screenY - startScreenY;
+    const curPt = pointerToPhysical(e.clientX, e.clientY);
+    const dx = curPt.x - startScreenX;
+    const dy = curPt.y - startScreenY;
 
     let { x, y, width, height } = startRect;
 
@@ -1043,13 +1084,14 @@ export function ScreenCaptureOverlay() {
     if ((e.target as HTMLElement).closest(".capture-resize-handle")) return;
     if (!selectionRect) return;
 
+    const startPt = pointerToPhysical(e.clientX, e.clientY);
     if (sessionRef.current?.intent === "video") {
       try {
         e.currentTarget.setPointerCapture(e.pointerId);
       } catch {}
       dragMoveRef.current = {
-        startScreenX: e.screenX,
-        startScreenY: e.screenY,
+        startScreenX: startPt.x,
+        startScreenY: startPt.y,
         startRect: { ...selectionRect },
       };
       return;
@@ -1060,8 +1102,8 @@ export function ScreenCaptureOverlay() {
       e.currentTarget.setPointerCapture(e.pointerId);
     } catch {}
     scribblePointerIdRef.current = e.pointerId;
-    const localX = Math.round(e.screenX - selectionRect.x);
-    const localY = Math.round(e.screenY - selectionRect.y);
+    const localX = Math.round(startPt.x - selectionRect.x);
+    const localY = Math.round(startPt.y - selectionRect.y);
     const startPoint = { x: localX, y: localY };
     scribblePointsRef.current = [startPoint];
     setScribblePoints([startPoint]);
@@ -1071,19 +1113,23 @@ export function ScreenCaptureOverlay() {
   const handleBoxPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
     if (dragMoveRef.current) {
       const { startScreenX, startScreenY, startRect } = dragMoveRef.current;
-      const dx = e.screenX - startScreenX;
-      const dy = e.screenY - startScreenY;
-      setSelectionRect({
+      const curPt = pointerToPhysical(e.clientX, e.clientY);
+      const dx = curPt.x - startScreenX;
+      const dy = curPt.y - startScreenY;
+      const next = {
         ...startRect,
-        x: startRect.x + dx,
-        y: startRect.y + dy,
-      });
+        x: Math.round(startRect.x + dx),
+        y: Math.round(startRect.y + dy),
+      };
+      selectionRectRef.current = next;
+      setSelectionRect(next);
       return;
     }
 
     if (scribblePointerIdRef.current === e.pointerId && selectionRect) {
-      const curX = Math.round(e.screenX - selectionRect.x);
-      const curY = Math.round(e.screenY - selectionRect.y);
+      const curPt = pointerToPhysical(e.clientX, e.clientY);
+      const curX = Math.round(curPt.x - selectionRect.x);
+      const curY = Math.round(curPt.y - selectionRect.y);
       const pts = scribblePointsRef.current;
       const last = pts[pts.length - 1];
       if (!last || Math.hypot(curX - last.x, curY - last.y) >= 2) {
@@ -1142,8 +1188,9 @@ export function ScreenCaptureOverlay() {
 
     if (mode === "eyedropper") {
       const revision = confirmRevisionRef.current;
+      const pt = pointerToPhysical(e.clientX, e.clientY);
       try {
-        const res = await screenCaptureClient.pickColor(e.screenX, e.screenY);
+        const res = await screenCaptureClient.pickColor(pt.x, pt.y);
         if (res) {
           await navigator.clipboard.writeText(res.hex);
           if (!sessionRef.current || confirmRevisionRef.current !== revision) return;
@@ -1167,11 +1214,12 @@ export function ScreenCaptureOverlay() {
 
     if (mode === "window") {
       const sessionId = sessionRef.current?.sessionId;
+      const pt = pointerToPhysical(e.clientX, e.clientY);
       let target: DetectedTarget | null;
       try {
-        target = await screenCaptureClient.detectWindowAt(e.screenX, e.screenY);
+        target = await screenCaptureClient.detectWindowAt(pt.x, pt.y);
         if (target?.hwnd && useSubregionRef.current) {
-          target = await screenCaptureClient.detectSubregion(target.hwnd, e.screenX, e.screenY) ?? target;
+          target = await screenCaptureClient.detectSubregion(target.hwnd, pt.x, pt.y) ?? target;
         }
       } catch { return; }
       if (!sessionRef.current || sessionRef.current.sessionId !== sessionId || modeRef.current !== "window") return;
@@ -1446,18 +1494,24 @@ export function ScreenCaptureOverlay() {
         : activeTarget
       : null;
 
-  // Cálculo de coordenadas relativas al overlay para posicionamiento in-situ
-  const virtX = session?.virtualX ?? 0;
-  const virtY = session?.virtualY ?? 0;
+  // Cálculo de coordenadas CSS relativas al overlay (escalando desde píxeles físicos)
+  const scale = overlayScale(session, viewportSize);
+  const { scaleX, scaleY } = scale;
 
   // En una sesión de vídeo el lazo libre no aplica: la grabación es rectangular.
   const isVideoSession = session?.intent === "video";
 
   const inPlaceRect = selectionRect ?? annotatingPayload;
-  const inPlaceLeft = inPlaceRect ? inPlaceRect.x - virtX : 0;
-  const inPlaceTop = inPlaceRect ? inPlaceRect.y - virtY : 0;
-  const inPlaceWidth = inPlaceRect?.width ?? 0;
-  const inPlaceHeight = inPlaceRect?.height ?? 0;
+  const inPlaceCss = inPlaceRect ? physicalRectToCss(inPlaceRect, session, viewportSize) : null;
+  const inPlaceLeft = inPlaceCss?.left ?? 0;
+  const inPlaceTop = inPlaceCss?.top ?? 0;
+  const inPlaceWidth = inPlaceCss?.width ?? 0;
+  const inPlaceHeight = inPlaceCss?.height ?? 0;
+  const displayedTargetCss = displayedTarget ? physicalRectToCss(displayedTarget, session, viewportSize) : null;
+  const activeMonitorCss = activeMonitor ? physicalRectToCss(activeMonitor, session, viewportSize) : null;
+  const selectionRectCss = selectionRect ? physicalRectToCss(selectionRect, session, viewportSize) : null;
+  const canvasSourceRect = canvasRect ?? annotatingPayload;
+  const canvasCss = canvasSourceRect ? physicalRectToCss(canvasSourceRect, session, viewportSize) : null;
 
   if (!session) return null;
 
@@ -1473,12 +1527,12 @@ export function ScreenCaptureOverlay() {
       onWheel={handleWheel}
       role="presentation"
     >
-      {session.intent !== "video" && session.snapshotDataUrl && (
+      {snapshotUrl && (
         <img
           key={session.sessionId}
           ref={snapshotImageRef}
           className="capture-frozen-background"
-          src={session.snapshotDataUrl}
+          src={snapshotUrl}
           alt=""
           draggable={false}
           aria-hidden="true"
@@ -1535,7 +1589,10 @@ export function ScreenCaptureOverlay() {
           </defs>
           <polygon
             points={lassoPoints
-              .map((p) => `${p.x - virtX},${p.y - virtY}`)
+              .map((p) => {
+                const pt = physicalPointToCss(p.x, p.y, session, viewportSize);
+                return `${pt.x},${pt.y}`;
+              })
               .join(" ")}
             fill="rgba(0, 201, 185, 0.15)"
             stroke="#00C9B9"
@@ -1549,14 +1606,14 @@ export function ScreenCaptureOverlay() {
       )}
 
       {/* ── Resaltado en Modo Ventana ── */}
-      {phase === "selecting" && mode === "window" && displayedTarget && (
+      {phase === "selecting" && mode === "window" && displayedTarget && displayedTargetCss && (
         <div
           className="capture-target-box is-window-target"
           style={{
-            left: `${displayedTarget.x - virtX}px`,
-            top: `${displayedTarget.y - virtY}px`,
-            width: `${displayedTarget.width}px`,
-            height: `${displayedTarget.height}px`,
+            left: `${displayedTargetCss.left}px`,
+            top: `${displayedTargetCss.top}px`,
+            width: `${displayedTargetCss.width}px`,
+            height: `${displayedTargetCss.height}px`,
             cursor: "pointer",
           }}
           onClick={(e) => {
@@ -1566,7 +1623,7 @@ export function ScreenCaptureOverlay() {
         >
           <div
             className={`capture-target-badge ${
-              displayedTarget.y - virtY < 35 ? "is-flipped" : ""
+              displayedTargetCss.top < 35 ? "is-flipped" : ""
             }`}
           >
             {displayedTarget.width} × {displayedTarget.height} px · {isVideoSession ? "Clic o Enter para grabar" : "Clic, Enter o Ctrl+C para capturar"}
@@ -1582,14 +1639,14 @@ export function ScreenCaptureOverlay() {
       )}
 
       {/* ── Resaltado en Modo Pantalla Completa ── */}
-      {phase === "selecting" && mode === "fullscreen" && activeMonitor && (
+      {phase === "selecting" && mode === "fullscreen" && activeMonitor && activeMonitorCss && (
         <div
           className="capture-target-box"
           style={{
-            left: `${activeMonitor.x - virtX}px`,
-            top: `${activeMonitor.y - virtY}px`,
-            width: `${activeMonitor.width}px`,
-            height: `${activeMonitor.height}px`,
+            left: `${activeMonitorCss.left}px`,
+            top: `${activeMonitorCss.top}px`,
+            width: `${activeMonitorCss.width}px`,
+            height: `${activeMonitorCss.height}px`,
             cursor: "pointer",
           }}
           onClick={(e) => {
@@ -1609,14 +1666,14 @@ export function ScreenCaptureOverlay() {
       )}
 
       {/* ── Resaltado y Tiradores en Modo Rectángulo (4 esquinas con puntero capturado) ── */}
-      {phase === "selecting" && mode === "rect" && selectionRect && (
+      {phase === "selecting" && mode === "rect" && selectionRect && selectionRectCss && (
         <div
           className={`capture-target-box ${isVideoSession ? "is-video-target" : ""}`}
           style={{
-            left: `${selectionRect.x - virtX}px`,
-            top: `${selectionRect.y - virtY}px`,
-            width: `${selectionRect.width}px`,
-            height: `${selectionRect.height}px`,
+            left: `${selectionRectCss.left}px`,
+            top: `${selectionRectCss.top}px`,
+            width: `${selectionRectCss.width}px`,
+            height: `${selectionRectCss.height}px`,
             pointerEvents: "auto",
           }}
           onPointerDown={handleBoxPointerDown}
@@ -1626,7 +1683,7 @@ export function ScreenCaptureOverlay() {
         >
           <div
             className={`capture-target-badge ${
-              selectionRect.y - virtY < 35 ? "is-flipped" : ""
+              selectionRectCss.top < 35 ? "is-flipped" : ""
             }`}
           >
             {selectionRect.width} × {selectionRect.height} px · {isVideoSession ? "Enter para grabar" : "Dibuja o Enter para editar · Ctrl+C para copiar"}
@@ -1635,6 +1692,7 @@ export function ScreenCaptureOverlay() {
           {/* Trazo reactivo inmediato mientras el usuario garabatea en medio */}
           {scribblePoints.length > 1 && (
             <svg
+              viewBox={`0 0 ${selectionRect.width} ${selectionRect.height}`}
               style={{
                 position: "absolute",
                 inset: 0,
@@ -1757,8 +1815,10 @@ export function ScreenCaptureOverlay() {
                 height={annotatingPayload.height}
                 className="capture-inplace-canvas"
                 style={{
-                  left: `${(canvasRect?.x ?? annotatingPayload.x) - virtX - inPlaceLeft}px`,
-                  top: `${(canvasRect?.y ?? annotatingPayload.y) - virtY - inPlaceTop}px`,
+                  left: `${(canvasCss?.left ?? inPlaceLeft) - inPlaceLeft}px`,
+                  top: `${(canvasCss?.top ?? inPlaceTop) - inPlaceTop}px`,
+                  width: `${canvasCss?.width ?? inPlaceWidth}px`,
+                  height: `${canvasCss?.height ?? inPlaceHeight}px`,
                 }}
                 onPointerDown={handlePointerDownCanvas}
                 onPointerMove={handlePointerMoveCanvas}
@@ -1775,10 +1835,10 @@ export function ScreenCaptureOverlay() {
             <div
               className="capture-text-box-container"
               style={{
-                left: `${inPlaceLeft + activeTextBox.x}px`,
-                top: `${inPlaceTop + activeTextBox.y}px`,
-                width: `${activeTextBox.width}px`,
-                minHeight: `${activeTextBox.height}px`,
+                left: `${inPlaceLeft + activeTextBox.x / scaleX}px`,
+                top: `${inPlaceTop + activeTextBox.y / scaleY}px`,
+                width: `${activeTextBox.width / scaleX}px`,
+                minHeight: `${activeTextBox.height / scaleY}px`,
               }}
               onClick={(e) => e.stopPropagation()}
               onMouseDown={(e) => e.stopPropagation()}
@@ -1813,7 +1873,7 @@ export function ScreenCaptureOverlay() {
                 placeholder="Escribe tu texto..."
                 style={{
                   color: activeTextBox.color,
-                  fontSize: `${activeTextBox.fontSize}px`,
+                  fontSize: `${activeTextBox.fontSize / scaleY}px`,
                   lineHeight: 1.25,
                 }}
                 onChange={(e) => {
@@ -1833,8 +1893,18 @@ export function ScreenCaptureOverlay() {
             </div>
           )}
 
-          {/* Barra Flotante de Herramientas Anclada Arriba Fija */}
+          {/* Herramientas en el borde opuesto a la selección, dentro de su monitor. */}
           <CaptureAnnotationBar
+            style={inPlaceRect ? annotationBarPlacement(
+              physicalRectToCssSpace(inPlaceRect, scale),
+              session.monitors.map((monitor) => physicalRectToCssSpace(monitor, scale)),
+              physicalRectToCssSpace({
+                x: session.virtualX,
+                y: session.virtualY,
+                width: session.virtualWidth,
+                height: session.virtualHeight,
+              }, scale),
+            ) : undefined}
             activeTool={activeTool}
             setActiveTool={setActiveTool}
             activeColor={activeColor}

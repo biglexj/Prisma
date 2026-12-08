@@ -89,7 +89,6 @@ export function ViewerToolsMenu({
       <button
         className={`image-viewer-top-btn viewer-tools-trigger-btn ${isOpen ? "is-active" : ""}`}
         onClick={toggleMenu}
-        title="Herramientas y opciones de imagen"
         aria-haspopup="true"
         aria-expanded={isOpen}
       >

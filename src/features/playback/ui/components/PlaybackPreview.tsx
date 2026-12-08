@@ -533,7 +533,7 @@ export function PlaybackPreview({
             {onOpenEqualizer ? (
               <button
                 onClick={onOpenEqualizer}
-                title="Abrir Ecualizador & Procesador DSP de Audio"
+                title="Abrir el ecualizador"
                 aria-label="Ecualizador"
                 style={{ fontSize: "0.85rem" }}
               >

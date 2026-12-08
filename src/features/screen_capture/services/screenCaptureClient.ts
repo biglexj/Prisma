@@ -12,6 +12,15 @@ import type {
   ScreenCaptureShortcutStatus,
 } from "../model/types";
 
+function roundRect(rect: RectSelection): RectSelection {
+  return {
+    x: Math.round(rect.x),
+    y: Math.round(rect.y),
+    width: Math.max(1, Math.round(rect.width)),
+    height: Math.max(1, Math.round(rect.height)),
+  };
+}
+
 export const screenCaptureClient = {
   async setIntent(sessionId: number, intent: CaptureIntent): Promise<CaptureSessionInit> {
     return invoke<CaptureSessionInit>("screen_capture_set_intent", { sessionId, intent });
@@ -43,8 +52,8 @@ export const screenCaptureClient = {
   ): Promise<DetectedTarget | null> {
     return invoke<DetectedTarget | null>("screen_capture_detect_subregion", {
       parentHwnd,
-      screenX,
-      screenY,
+      screenX: Math.round(screenX),
+      screenY: Math.round(screenY),
     });
   },
 
@@ -72,11 +81,11 @@ export const screenCaptureClient = {
   },
 
   async confirmCapture(rect: RectSelection): Promise<EditorPayload> {
-    return invoke<EditorPayload>("screen_capture_confirm", { rect });
+    return invoke<EditorPayload>("screen_capture_confirm", { rect: roundRect(rect) });
   },
 
-  async cancelCapture(): Promise<void> {
-    return invoke<void>("screen_capture_cancel");
+  async cancelCapture(sessionId?: number): Promise<void> {
+    return invoke<void>("screen_capture_cancel", { sessionId });
   },
 
   async pickColor(
@@ -121,7 +130,12 @@ export const screenCaptureClient = {
 
   /** Inicia la grabación de la región indicada. El overlay se oculta antes. */
   async startRecording(options: RecordingOptions): Promise<RecordingInfo> {
-    return invoke<RecordingInfo>("screen_recorder_start", { options });
+    return invoke<RecordingInfo>("screen_recorder_start", {
+      options: {
+        ...options,
+        region: roundRect(options.region),
+      },
+    });
   },
 
   /** Detiene la grabación y cierra el archivo para que quede reproducible. */

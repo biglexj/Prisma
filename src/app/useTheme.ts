@@ -4,8 +4,8 @@ import { emitTo, listen } from "@tauri-apps/api/event";
 import { FLYOUT_THEME_EVENT, type FlyoutTheme } from "../features/playback/services/flyoutTheme";
 
 export type ThemeMode = "light" | "dark" | "system";
-export type AccentColorId = "turquoise" | "purple" | "rose" | "blue" | "emerald" | "amber" | "cyan";
-export type BackgroundVariantId = "prisma" | "neutral" | "dark_blue" | "pure" | "classic";
+export type AccentColorId = "turquoise" | "purple" | "rose" | "blue" | "emerald" | "amber" | "cyan" | "neutral";
+export type BackgroundVariantId = "aurora" | "classic" | "prisma" | "neutral" | "dark_blue" | "pure";
 
 export interface AccentColorOption {
   id: AccentColorId;
@@ -33,9 +33,20 @@ export const ACCENT_COLORS: AccentColorOption[] = [
   { id: "emerald", label: "Verde Esmeralda", colorHex: "#10b981" },
   { id: "amber", label: "Ámbar Cálido", colorHex: "#f59e0b" },
   { id: "cyan", label: "Cyan Neón", colorHex: "#06b6d4" },
+  { id: "neutral", label: "Neutro", colorHex: "#8e8e96" },
 ];
 
 export const BACKGROUND_VARIANTS: BackgroundVariantOption[] = [
+  {
+    id: "aurora",
+    light: { label: "Aurora", desc: "Base compartida fresca del ecosistema", colorHex: "#fafffd" },
+    dark: { label: "Aurora", desc: "Base nocturna profunda del ecosistema", colorHex: "#020908" },
+  },
+  {
+    id: "classic",
+    light: { label: "Prisma Clásico", desc: "Rosado suave del tema original", colorHex: "#fff8f7" },
+    dark: { label: "Prisma Clásico", desc: "Vino oscuro del tema original", colorHex: "#1b1216" },
+  },
   {
     id: "prisma",
     light: { label: "Marfil Prisma", desc: "Marfil suave con un matiz malva", colorHex: "#faf7f9" },
@@ -56,29 +67,35 @@ export const BACKGROUND_VARIANTS: BackgroundVariantOption[] = [
     light: { label: "Blanco Puro", desc: "Blanco puro sin degradado", colorHex: "#ffffff" },
     dark: { label: "Negro Puro", desc: "Negro puro sin degradado", colorHex: "#000000" },
   },
-  {
-    id: "classic",
-    light: { label: "Prisma Clásico", desc: "Rosado suave del tema original", colorHex: "#fff8f7" },
-    dark: { label: "Prisma Clásico", desc: "Vino oscuro del tema original", colorHex: "#1b1216" },
-  },
-
 ];
 
 export function getBackgroundVariants(mode: "light" | "dark") {
-  return BACKGROUND_VARIANTS.map(variant => ({ id: variant.id, ...variant[mode] }));
+  return BACKGROUND_VARIANTS.map(variant => ({
+    id: variant.id,
+    darkHex: variant.dark.colorHex,
+    lightHex: variant.light.colorHex,
+    ...variant[mode],
+  }));
 }
 
 const STORAGE_THEME_KEY = "prisma_theme";
+const STORAGE_PRESET_KEY = "prisma_theme_preset";
 const STORAGE_ACCENT_KEY = "prisma_accent";
 const STORAGE_BG_VARIANT_KEY = "prisma_bg_variant";
 const STORAGE_BG_LIGHT_KEY = "prisma_bg_variant_light";
 const STORAGE_BG_DARK_KEY = "prisma_bg_variant_dark";
 const STORAGE_DYNAMIC_MUSIC_KEY = "prisma_dynamic_music_theme";
 
+function defaultBgForSavedPreset(): BackgroundVariantId {
+  return localStorage.getItem(STORAGE_PRESET_KEY) === "classic" ? "classic" : "aurora";
+}
+
 function storedBackgroundVariant(key: string): BackgroundVariantId {
   const saved = localStorage.getItem(key) ?? localStorage.getItem(STORAGE_BG_VARIANT_KEY);
   if (saved === "miku") return "dark_blue";
-  return BACKGROUND_VARIANTS.some(variant => variant.id === saved) ? saved as BackgroundVariantId : "prisma";
+  return BACKGROUND_VARIANTS.some(variant => variant.id === saved)
+    ? saved as BackgroundVariantId
+    : defaultBgForSavedPreset();
 }
 
 function publishFlyoutTheme(): void {
@@ -100,14 +117,20 @@ function computeIsDark(mode: ThemeMode): boolean {
   return window.matchMedia("(prefers-color-scheme: dark)").matches;
 }
 
-function applyThemeAttributes(mode: ThemeMode, accent: AccentColorId, bgVariant: BackgroundVariantId): void {
+function applyThemeAttributes(
+  mode: ThemeMode,
+  accent: AccentColorId,
+  bgVariant: BackgroundVariantId,
+): void {
   const root = document.documentElement;
   const isDark = computeIsDark(mode);
 
   root.classList.toggle("dark", isDark);
   root.setAttribute("data-theme", mode);
+  root.removeAttribute("data-preset");
   root.setAttribute("data-accent", accent);
   root.setAttribute("data-bg", bgVariant);
+  localStorage.setItem(STORAGE_BG_VARIANT_KEY, bgVariant);
 }
 
 const DYNAMIC_CSS_PROPERTIES = [
@@ -177,8 +200,11 @@ export function useTheme() {
   const resolvedTheme = theme === "system" ? (systemDark ? "dark" : "light") : theme;
 
   const [accentColor, setAccentColorState] = useState<AccentColorId>(() => {
-    const saved = localStorage.getItem(STORAGE_ACCENT_KEY) as AccentColorId | null;
-    return saved ?? "purple";
+    const saved = localStorage.getItem(STORAGE_ACCENT_KEY);
+    if (ACCENT_COLORS.some(color => color.id === saved)) {
+      return saved as AccentColorId;
+    }
+    return localStorage.getItem(STORAGE_PRESET_KEY) === "classic" ? "purple" : "turquoise";
   });
 
   const [lightBackgroundVariant, setLightBackgroundVariant] = useState(() => storedBackgroundVariant(STORAGE_BG_LIGHT_KEY));
@@ -235,6 +261,7 @@ export function useTheme() {
   }, []);
 
   const setBackgroundVariant = useCallback((variant: BackgroundVariantId) => {
+    localStorage.setItem(STORAGE_BG_VARIANT_KEY, variant);
     if (resolvedTheme === "dark") {
       localStorage.setItem(STORAGE_BG_DARK_KEY, variant);
       setDarkBackgroundVariant(variant);

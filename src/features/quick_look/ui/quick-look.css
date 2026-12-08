@@ -103,7 +103,8 @@
   z-index: 10;
   user-select: none;
   -webkit-user-select: none;
-  -webkit-app-region: drag;
+  /* El arrastre se inicia en onPointerDown; la barra debe recibir el hover. */
+  -webkit-app-region: no-drag;
 }
 
 .dark .quicklook-header,
@@ -2014,6 +2015,7 @@ input[type="range"].quicklook-seek-bar::-webkit-slider-thumb {
 }
 .quicklook-header-summary {
   display: flex;
+  flex: 1;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
@@ -2022,6 +2024,16 @@ input[type="range"].quicklook-seek-bar::-webkit-slider-thumb {
 }
 .quicklook-header-summary .quicklook-file-info {
   max-width: 80%;
+}
+.quicklook-window-controls {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+  position: relative;
+  z-index: 50;
+  pointer-events: auto;
+  -webkit-app-region: no-drag;
 }
 .quicklook-header-details {
   display: none;

@@ -35,12 +35,13 @@ export function QuickLookHeader({
   const [showExif, setShowExif] = useState(false);
   const [copiedPath, setCopiedPath] = useState(false);
 
-  // Arrastre nativo acelerado por hardware a máxima tasa de refresco (144Hz+)
+  // Iniciar el arrastre al pulsar, sin convertir toda la barra en una región
+  // nativa que impida al WebView recibir el hover antes de hacer clic.
   const handlePointerDown = (e: React.PointerEvent) => {
     if ((e.button !== 0 && e.buttons !== 1) || isMaximized) return;
     if (
       (e.target as HTMLElement).closest(
-        "button, a, input, .quicklook-exif-popover, .quicklook-header-actions, .quicklook-selection-pager",
+        "button, a, input, .quicklook-exif-popover, .quicklook-header-actions, .quicklook-window-controls, .quicklook-selection-pager",
       )
     ) {
       return;
@@ -103,9 +104,10 @@ export function QuickLookHeader({
       className={`quicklook-header${showExif ? " has-open-panel" : ""}`}
       tabIndex={0}
       aria-label={`${payload.fileName}. Controles de vista previa`}
-      data-tauri-drag-region
       onPointerDown={handlePointerDown}
-      onDoubleClick={onToggleMaximize}
+      onDoubleClick={(event) => {
+        if (!(event.target as HTMLElement).closest("button, a, input")) onToggleMaximize?.();
+      }}
     >
       <div className="quicklook-header-summary">
         <div className="quicklook-file-info">
@@ -268,22 +270,29 @@ export function QuickLookHeader({
           </button>
         )}
 
-        {/* 5. Expandir / Maximizar */}
+      </div>
+
+      <div
+        className="quicklook-window-controls"
+        onPointerDown={(e) => e.stopPropagation()}
+        onMouseDown={(e) => e.stopPropagation()}
+      >
         {onToggleMaximize && (
           <button
             type="button"
             className="quicklook-btn-icon-action ql-action-maximize"
-            onClick={(e) => {
-              e.stopPropagation();
+            onClick={(event) => {
+              event.stopPropagation();
               onToggleMaximize();
             }}
-            title={isMaximized ? "Restaurar tamaño" : "Pantalla completa / Maximizar"}
+            aria-label={isMaximized ? "Restaurar ventana" : "Maximizar ventana"}
+            title={isMaximized ? "Restaurar" : "Maximizar"}
           >
             <Icon name={isMaximized ? "fullscreen-exit" : "fullscreen"} />
           </button>
         )}
 
-        {/* 6. Cerrar */}
+        {/* Cerrar */}
         <button
           type="button"
           className="quicklook-btn-close"
@@ -291,6 +300,7 @@ export function QuickLookHeader({
             e.stopPropagation();
             onClose();
           }}
+          aria-label="Cerrar vista previa"
           title="Cerrar vista previa (Esc)"
         >
           <Icon name="close" />

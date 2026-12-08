@@ -8,6 +8,7 @@ import { ScreenCaptureOverlay } from "./features/screen_capture/ui/ScreenCapture
 import { ScreenCaptureEditor } from "./features/screen_capture/ui/ScreenCaptureEditor";
 import { ScreenCaptureRecorderBar } from "./features/screen_capture/ui/ScreenCaptureRecorderBar";
 import "./app/styles.css";
+import "./shared/ui/globalTooltips";
 
 function isQuickLookWindow(): boolean {
   if (typeof window === "undefined") return false;

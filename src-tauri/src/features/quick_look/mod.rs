@@ -1,4 +1,5 @@
 pub mod folder_statistics;
+mod html_document;
 pub mod keyboard_hook;
 pub mod model;
 pub mod service;

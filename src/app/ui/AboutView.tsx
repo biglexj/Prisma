@@ -4,9 +4,9 @@ import { Icon } from "../../shared/ui/Icon";
 import { useScrollRestoration } from "../../shared/useScrollRestoration";
 import { useAppVersion } from "../../shared/useAppVersion";
 import { APP_AUTHOR, APP_BUILD_NAME } from "../../shared/version";
+import { isNewerVersion } from "../../shared/semver";
 import {
   checkForAppUpdate,
-  formatUpdateMessage,
   type AppUpdateInfo,
 } from "../../shared/appUpdate";
 import {
@@ -40,6 +40,7 @@ export function AboutView() {
   useScrollRestoration("view:about");
   const version = useAppVersion();
   const [update, setUpdate] = useState<UpdatePhase>({ phase: "idle" });
+  const [updateToast, setUpdateToast] = useState<string | null>(null);
   const [ecosystemStates, setEcosystemStates] = useState<Record<string, EcosystemAppState>>({});
   const [launchingAppId, setLaunchingAppId] = useState<string | null>(null);
 
@@ -64,19 +65,26 @@ export function AboutView() {
 
   const handleCheckUpdates = async () => {
     setUpdate({ phase: "checking" });
+    setUpdateToast(null);
     try {
       const outcome = await checkForAppUpdate({ currentVersion: version });
       switch (outcome.kind) {
         case "update-available":
           setUpdate({ phase: "update-available", latest: outcome.latest });
           break;
-        case "up-to-date":
+        case "up-to-date": {
+          const isAhead = import.meta.env.DEV && isNewerVersion(version, outcome.latestVersion);
           setUpdate({
             phase: "up-to-date",
             latestVersion: outcome.latestVersion,
             source: outcome.source === "aurora" ? "Aurora" : "GitHub",
           });
+          if (!isAhead) {
+            setUpdateToast("No se han encontrado actualizaciones");
+            window.setTimeout(() => setUpdateToast(null), 4000);
+          }
           break;
+        }
         case "failed":
           setUpdate({ phase: "error", message: outcome.message });
           break;
@@ -85,7 +93,7 @@ export function AboutView() {
       console.error("Error al comprobar actualizaciones:", error);
       setUpdate({
         phase: "error",
-        message: "No se pudo comprobar si hay actualizaciones. Revisa tu conexión a internet e inténtalo de nuevo.",
+        message: "No se pudo comprobar si hay actualizaciones. Revisa tu conexión e inténtalo de nuevo.",
       });
     }
   };
@@ -114,26 +122,30 @@ export function AboutView() {
       case "idle":
         return {
           icon: "sparkles" as const,
-          title: "Estado de Versión",
-          detail: `Prisma v${version} (Windows 64-bit)`,
+          title: "Actualizaciones",
+          detail: `Versión instalada · v${version} (Windows 64-bit)`,
         };
       case "checking":
         return {
           icon: "refresh" as const,
-          title: "Estado de Versión",
-          detail: "Comprobando si hay una versión nueva…",
+          title: "Actualizaciones",
+          detail: "Buscando actualizaciones…",
         };
-      case "up-to-date":
+      case "up-to-date": {
+        const isAhead = import.meta.env.DEV && isNewerVersion(version, update.latestVersion);
         return {
           icon: "check" as const,
-          title: "Estás al día",
-          detail: `v${version} · Comprobado en ${update.source}`,
+          title: "Actualizaciones",
+          detail: isAhead
+            ? `Versión de desarrollo · publicada v${update.latestVersion}`
+            : "No se han encontrado actualizaciones",
         };
+      }
       case "update-available":
         return {
           icon: "download" as const,
-          title: "Actualización disponible",
-          detail: `v${update.latest.version} · ${update.latest.notesExcerpt || "Nueva versión publicada"}`,
+          title: "Actualizaciones",
+          detail: `v${update.latest.version} disponible · ${update.latest.notesExcerpt || "fuente oficial"}`,
         };
       case "error":
         return {
@@ -148,6 +160,16 @@ export function AboutView() {
 
   return (
     <section className="about-view-page">
+      {updateToast && (
+        <div className="synapse-toast-container" role="status" aria-live="polite">
+          <div className="synapse-toast-icon">
+            <Icon name="check" />
+          </div>
+          <div className="synapse-toast-body">
+            <span className="synapse-toast-title">{updateToast}</span>
+          </div>
+        </div>
+      )}
       {/* ── Hero ── */}
       <div className="about-hero-card">
         <div className="about-hero-content">
@@ -228,7 +250,7 @@ export function AboutView() {
                   onClick={() => void handleCheckUpdates()}
                 >
                   <Icon name="refresh" className={update.phase === "checking" ? "spinning-icon" : ""} />
-                  <span>{update.phase === "checking" ? "Comprobando…" : "Buscar actualizaciones"}</span>
+                  <span>{update.phase === "checking" ? "Buscando…" : update.phase === "error" ? "Reintentar" : "Buscar actualizaciones"}</span>
                 </button>
               )}
             </div>
@@ -244,7 +266,7 @@ export function AboutView() {
           </div>
           <div>
             <h3>Arquitectura y Tecnologías</h3>
-            <p>El núcleo nativo y la interfaz que sostienen Prisma 1.2.0.</p>
+            <p>El núcleo nativo y la interfaz que sostienen Prisma {version}.</p>
           </div>
         </div>
 
@@ -299,11 +321,10 @@ export function AboutView() {
             <button
               className="about-donation-btn is-direct"
               onClick={() => openExternal(DONATION_DIRECT_URL)}
-              title="Donaciones Directas (Yape, Plin, Transferencias locales e internacionales)"
             >
-              <Icon name="sparkles" />
+              <Icon name="heart" />
               <div className="about-btn-text">
-                <strong>Donación Directa</strong>
+                <strong>Donaciones oficiales</strong>
                 <span>Yape, Plin, Transferencias</span>
               </div>
               <Icon name="external-link" className="about-ext-icon" />
@@ -312,7 +333,6 @@ export function AboutView() {
             <button
               className="about-donation-btn is-coffee"
               onClick={() => openExternal(BUY_ME_A_COFFEE_URL)}
-              title="Buy Me a Coffee (Apoyo Internacional)"
             >
               <Icon name="coffee" />
               <div className="about-btn-text">
@@ -322,19 +342,23 @@ export function AboutView() {
               <Icon name="external-link" className="about-ext-icon" />
             </button>
 
-            <button
-              className="about-donation-btn is-star"
-              onClick={() => openExternal(PROJECT_REPO_URL)}
-              title="Abrir el repositorio de Prisma en GitHub"
-            >
-              <Icon name="star" />
-              <div className="about-btn-text">
-                <strong>Dame una estrella</strong>
-                <span>Apoya el proyecto en GitHub</span>
-              </div>
-              <Icon name="external-link" className="about-ext-icon" />
-            </button>
           </div>
+
+          <div className="about-community-links">
+            <button onClick={() => openExternal("https://biglexj.com/desarrollo/prisma")}>
+              <svg viewBox="-18 0 120 120" width="14" height="14" fill="currentColor" aria-hidden="true">
+                <path d="M17,4.887C20.09,3.103 23.91,3.103 27,4.887L73.5,31.734C78.753,34.767 82,40.39 82,46.456L82,79.381C82,82.236 80.472,84.882 78,86.309L54.25,100.021C54.022,100.153 53.763,100.222 53.5,100.222C52.677,100.222 52,99.545 52,98.722L52,60.928C52,56.646 49.708,52.677 46,50.536L5.5,27.153C3.337,25.904 2,23.589 2,21.091L2,19.321C2,15.752 3.91,12.444 7,10.66L17,4.887Z" />
+                <path d="M43.5,72.38C43.956,72.116 44.473,71.978 45,71.978C46.646,71.978 48,73.332 48,74.978L48,97.552C48,100.05 46.663,102.366 44.5,103.614L22.913,116.078C20.819,117.286 18.444,117.922 16.027,117.922C8.47,117.922 2.252,111.704 2.252,104.147C2.252,99.233 4.882,94.677 9.138,92.219L43.5,72.38Z" />
+                <path d="M2,40.488C2,39.281 2.993,38.288 4.2,38.288C4.586,38.288 4.966,38.39 5.3,38.583L26.167,50.631C29.773,52.712 32.002,56.572 32.002,60.736C32.002,64.9 29.773,68.76 26.167,70.841L5.3,82.889C4.966,83.082 4.586,83.184 4.2,83.184C2.993,83.184 2,82.191 2,80.984L2,40.488Z" />
+              </svg>
+              biglexj.com
+            </button>
+            <button onClick={() => openExternal(GITHUB_URL)}><Icon name="github" />@biglexj</button>
+            <button onClick={() => openExternal(PROJECT_REPO_URL)}><Icon name="external-link" />Repositorio</button>
+            <button onClick={() => openExternal(`${PROJECT_REPO_URL}/issues`)}><Icon name="bug" />Reportar un problema</button>
+          </div>
+
+          <details className="about-license"><summary><Icon name="shield" />Licencia e información técnica</summary><p>Prisma {version} · Licencia MIT · biglexj. Interfaz React y TypeScript; núcleo Rust con Tauri.</p></details>
 
           <p className="about-card-footer">Licencia MIT · Código abierto · Sin publicidad ni rastreo</p>
         </div>
@@ -380,22 +404,6 @@ export function AboutView() {
           </div>
 
           <div className="about-quick-links">
-            <button className="about-link-row" onClick={() => openExternal(GITHUB_URL)}>
-              <div className="about-link-left">
-                <Icon name="github" />
-                <span>Perfil de GitHub</span>
-              </div>
-              <Icon name="external-link" />
-            </button>
-
-            <button className="about-link-row" onClick={() => openExternal(PROJECT_REPO_URL)}>
-              <div className="about-link-left">
-                <Icon name="folder" />
-                <span>Repositorio de Prisma</span>
-              </div>
-              <Icon name="external-link" />
-            </button>
-
             <button className="about-link-row" onClick={() => openExternal(MORE_APPS_URL)}>
               <div className="about-link-left">
                 <Icon name="layout" />

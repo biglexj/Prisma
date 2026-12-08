@@ -14,9 +14,8 @@
 
 .about-view-page {
   display: grid;
-  grid-template-rows: auto auto minmax(min-content, 1fr);
+  grid-template-rows: auto auto auto;
   gap: 18px;
-  min-height: 100%;
   overflow: visible;
   padding-top: clamp(14px, 2vw, 24px);
 }
@@ -361,10 +360,10 @@
   overflow: hidden;
 }
 
-/* La tarjeta del ecosistema es breve: en vez de estirarla y dejar un
-   hueco al pie, sus bloques se reparten el alto sobrante como espaciado. */
+/* Los bloques de la tarjeta del ecosistema mantienen el gap natural
+   y solo el enlace inferior se ancla al pie si la columna vecina es más alta. */
 .about-ecosystem-card {
-  justify-content: space-between;
+  justify-content: flex-start;
 }
 
 .about-card-header {
@@ -479,6 +478,22 @@
   border-color: color-mix(in srgb, var(--primary) 40%, transparent);
 }
 
+.about-donation-btn.is-coffee {
+  background: color-mix(in srgb, var(--primary) 14%, var(--surface-container-high));
+  border-color: color-mix(in srgb, var(--primary) 40%, transparent);
+}
+
+.about-donation-btn:is(.is-direct, .is-coffee):hover {
+  background: color-mix(in srgb, var(--primary) 22%, var(--surface-container-high));
+}
+
+.about-community-links { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
+.about-community-links button { display: inline-flex; align-items: center; gap: 6px; padding: 8px 10px; border: 1px solid var(--outline-variant); border-radius: 10px; background: var(--surface-container-high); color: var(--on-surface); cursor: pointer; }
+.about-community-links svg { width: 16px; height: 16px; }
+.about-license { margin-top: 12px; color: var(--on-surface-variant); font-size: 12px; }
+.about-license summary { cursor: pointer; display: flex; align-items: center; gap: 6px; }
+.about-license summary svg { width: 16px; height: 16px; }
+
 .about-donation-btn.is-direct:hover {
   border-color: var(--primary);
 }
@@ -559,6 +574,7 @@
   gap: 10px;
   flex-wrap: wrap;
   flex-shrink: 0;
+  margin-top: auto;
 }
 
 .about-link-row {

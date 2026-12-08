@@ -119,45 +119,7 @@ impl QuickLookState {
         if let Some(main_win) = self.app_handle.get_webview_window("main") {
             ql_log!("restore_prisma: Restaurando ventana principal");
             let was_max = crate::app::commands::quick_look::is_main_window_was_maximized();
-            let _ = main_win.unminimize();
-            let _ = main_win.show();
-            if was_max {
-                let _ = main_win.maximize();
-            }
-            let _ = main_win.set_focus();
-
-            #[cfg(windows)]
-            {
-                if let Ok(hwnd) = main_win.hwnd() {
-                    use windows::Win32::Foundation::HWND;
-                    use windows::Win32::UI::WindowsAndMessaging::{
-                        BringWindowToTop, GetForegroundWindow, GetWindowThreadProcessId,
-                        SetForegroundWindow, ShowWindow, SW_MAXIMIZE, SW_RESTORE,
-                    };
-                    use windows::Win32::System::Threading::{AttachThreadInput, GetCurrentThreadId};
-
-                    let win_hwnd = HWND(hwnd.0);
-                    let show_cmd = if was_max { SW_MAXIMIZE } else { SW_RESTORE };
-                    unsafe {
-                        let fg_hwnd = GetForegroundWindow();
-                        let fg_thread = GetWindowThreadProcessId(fg_hwnd, None);
-                        let current_thread = GetCurrentThreadId();
-
-                        if fg_thread != current_thread && fg_thread != 0 {
-                            let _ = AttachThreadInput(fg_thread, current_thread, true);
-                            let _ = ShowWindow(win_hwnd, show_cmd);
-                            let _ = SetForegroundWindow(win_hwnd);
-                            let _ = BringWindowToTop(win_hwnd);
-                            let _ = AttachThreadInput(fg_thread, current_thread, false);
-                        } else {
-                            let _ = ShowWindow(win_hwnd, show_cmd);
-                            let _ = SetForegroundWindow(win_hwnd);
-                            let _ = BringWindowToTop(win_hwnd);
-                        }
-                    }
-                }
-            }
-
+            crate::app::commands::quick_look::show_main_window(&main_win, was_max);
             let _ = main_win.emit("prisma://window-restored", ());
         }
     }
@@ -606,9 +568,8 @@ impl QuickLookState {
 
     pub fn open_in_main(&self, path: String, current_time: Option<f64>, edit_mode: Option<bool>) {
         if let Some(main_window) = self.app_handle.get_webview_window("main") {
-            let _ = main_window.unminimize();
-            let _ = main_window.show();
-            let _ = main_window.set_focus();
+            let was_max = crate::app::commands::quick_look::is_main_window_was_maximized();
+            crate::app::commands::quick_look::show_main_window(&main_window, was_max);
             let payload = OpenMediaPayload { path, current_time, edit_mode };
             let _ = main_window.emit("prisma://open-media", payload);
         }

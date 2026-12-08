@@ -1,7 +1,7 @@
 // Componente real con IPC simulado: esta página nunca graba la pantalla.
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
-import { mockIPC, mockWindows } from "@tauri-apps/api/mocks";
+import { mockConvertFileSrc, mockIPC, mockWindows } from "@tauri-apps/api/mocks";
 import { ScreenCaptureOverlay } from "../../src/features/screen_capture/ui/ScreenCaptureOverlay";
 import type { CaptureSessionInit } from "../../src/features/screen_capture/model/types";
 import "../../src/app/styles.css";
@@ -10,7 +10,6 @@ const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="720"><
 let session: CaptureSessionInit | null = {
   sessionId: 1, intent: "image", defaultMode: "window", virtualX: 0, virtualY: 0,
   virtualWidth: innerWidth, virtualHeight: innerHeight,
-  snapshotDataUrl: `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`,
   targets: [], monitors: [{ id: 1, name: "Pantalla de prueba", x: 0, y: 0, width: innerWidth, height: innerHeight, isPrimary: true }],
 };
 const status = document.createElement("output");
@@ -19,6 +18,8 @@ status.textContent = "IPC simulado · Sin grabaciones";
 document.body.append(status);
 let recordings = 0;
 mockWindows("screen_capture_overlay");
+mockConvertFileSrc("windows");
+window.__TAURI_INTERNALS__.convertFileSrc = () => `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
 mockIPC((command, payload) => {
   if (command === "screen_capture_get_session") return session;
   if (command === "screen_capture_set_intent" && session) {

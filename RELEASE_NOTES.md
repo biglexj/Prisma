@@ -2,6 +2,16 @@
 
 Registro de cambios y versiones de Prisma.
 
+## [2.0.4] - 2026-11-11 · Preparación local
+
+Los controles de vídeo de Quick Look y del reproductor completo incorporan una sombra más tenue que se desvanece hacia el borde superior. Quick Look mantiene el botón de maximizar y restaurar visible en la cabecera; los dobles clics sobre botones de la cabecera no activan la maximización.
+
+Los tooltips compartidos sustituyen los cuadros nativos por una presentación translúcida con desenfoque y borde sutil que utiliza los colores del tema activo. Se actualizan al cambiar la acción, admiten foco de teclado y omiten etiquetas redundantes de la barra lateral.
+
+Las notas públicas se sincronizan con la versión de los manifiestos. La preparación del instalador distingue ahora entre notas de otra versión y notas con rutas locales, conservando ambas validaciones.
+
+Validación visual en la aplicación instalada y publicación pendientes.
+
 ## [2.0.2] - 2026-11-02
 
 Prisma amplía la integración del servicio de letras en línea con auditoría y trazabilidad por identidad: los aportes sincronizados o de texto plano conservan su historial, recibos y reintentos asociados a la cuenta activa, evitando degradaciones accidentales a envíos anónimos si la sesión no está verificada. El editor de letras distingue con claridad la publicación de una letra nueva frente a la asociación con una obra existente, permitiendo la publicación y sincronización inmediata de coincidencias exactas, además de mantener la búsqueda y visualización de letras tanto en modo anónimo como identificado.

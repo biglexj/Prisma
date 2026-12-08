@@ -92,7 +92,7 @@ const TOOL_DEFINITIONS: ToolItemDef[] = [
   },
   {
     key: "wallpapers",
-    label: "Wallpapers Aurora",
+    label: "Wallpapers",
     icon: "sparkles",
     description: "Catálogo oficial en la nube de fondos de pantalla de alta resolución del ecosistema Aurora.",
     tags: ["Fondos 4K", "Servicio Oficial", "Descarga Directa"],

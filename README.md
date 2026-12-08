@@ -1,5 +1,7 @@
 # 🌌 Prisma — v2.0.0
 
+> **Nota de ramas:** `preview` es la rama activa de desarrollo y compilación (`mise dev`); `main` conserva las publicaciones estables.
+
 <div align="center">
 
 ![Prisma Icon](public/icon/icon.png)

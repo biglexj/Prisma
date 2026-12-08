@@ -87,7 +87,7 @@ const VIEW_TITLES: Record<AppView, string> = {
   luna_fetch: "Luna Fetch",
   gallery_dl: "Gallery-DL",
   prisma_upscaler: "Prisma Upscaler",
-  wallpapers: "Wallpapers Aurora",
+  wallpapers: "Wallpapers",
   live_wallpapers: "Fondos Vivos",
   duplicates: "Buscador de Duplicados",
   screen_capture: "Capturador de Pantalla",
@@ -132,7 +132,8 @@ function AppContent() {
   // Cola de archivos para Super Galería: al soltar varios, se envían uno a uno.
   const sendQueueRef = useRef<string[]>([]);
   const {
-    theme, resolvedTheme, setTheme, accentColor, setAccentColor, backgroundVariant, setBackgroundVariant,
+    theme, resolvedTheme, setTheme, accentColor, setAccentColor,
+    backgroundVariant, setBackgroundVariant,
     lightBackgroundVariant, darkBackgroundVariant,
     dynamicMusicTheme, setDynamicMusicTheme, applyMusicPalette, isMusicPaletteActive,
   } = useTheme();
@@ -206,11 +207,8 @@ function AppContent() {
       (event) => {
         const { path, title } = event.payload ?? { path: "" };
         if (!path) return;
-        // Si Prisma está en la bandeja, la ventana principal se muestra.
-        void getCurrentWebviewWindow()
-          .show()
-          .then(() => getCurrentWebviewWindow().setFocus())
-          .catch(() => undefined);
+        // Si Prisma está en la bandeja, la ventana principal se restaura preservando su estado maximizado.
+        void invoke("window_restore_from_background").catch(() => undefined);
         setSendModalFile({ path, title });
       }
     );
@@ -565,9 +563,7 @@ function AppContent() {
         setActiveView("video_player");
         try {
           const win = getCurrentWebviewWindow();
-          void win.unminimize().catch(() => { });
-          void win.show().catch(() => { });
-          void win.setFocus().catch(() => { });
+          void invoke("window_restore_from_background").catch(() => { });
           // Solicitar atención y asegurar foco de ventana nativa de Windows
           void win.requestUserAttention(1).catch(() => { });
         } catch { }

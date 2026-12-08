@@ -1,0 +1,24 @@
+.prisma-global-tooltip {
+  position: fixed;
+  z-index: 2147483647;
+  pointer-events: none;
+  /* Medir por contenido, sin heredar el espacio disponible desde el left anterior. */
+  width: max-content;
+  max-width: min(320px, calc(100vw - 16px));
+  box-sizing: border-box;
+  padding: 6px 9px;
+  border: 1px solid color-mix(in srgb, var(--on-surface, #29242b) 16%, transparent);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--surface-container, #f0eaf0) 88%, transparent);
+  color: var(--on-surface, #29242b);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  box-shadow: 0 4px 16px rgb(0 0 0 / 16%);
+  font: 500 12px/1.4 "Segoe UI", sans-serif;
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+}
+
+.prisma-global-tooltip[hidden] {
+  display: none;
+}

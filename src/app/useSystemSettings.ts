@@ -72,6 +72,8 @@ interface SystemSettings {
   screenRecordingFolder?: string;
   /** Zona de recepción del sistema (muesca flotante en la pantalla). */
   systemDropZoneEnabled: boolean;
+  /** Ocultar automáticamente la barra Synapse cuando haya una app o juego en pantalla completa. */
+  systemDropZoneHideInFullscreen: boolean;
   /** Carpeta donde se copian los archivos soltados en la zona del sistema. */
   systemDropZoneFolder: string;
   enabledTools: EnabledToolsConfig;
@@ -98,6 +100,7 @@ const DEFAULT_SETTINGS: SystemSettings = {
   screenCaptureFolder: "",
   screenRecordingFolder: "",
   systemDropZoneEnabled: true,
+  systemDropZoneHideInFullscreen: true,
   systemDropZoneFolder: "",
   enabledTools: DEFAULT_ENABLED_TOOLS,
 };
@@ -135,10 +138,11 @@ function notifySettingsChanged(newSettings?: SystemSettings) {
  * almacenamiento local en vez de usar el gancho: así funciona aunque la ventana
  * principal esté en la bandeja.
  */
-export function loadDropZonePreferences(): { enabled: boolean; folder: string } {
+export function loadDropZonePreferences(): { enabled: boolean; hideInFullscreen: boolean; folder: string } {
   const stored = loadStoredSettings();
   return {
     enabled: stored.systemDropZoneEnabled !== false,
+    hideInFullscreen: stored.systemDropZoneHideInFullscreen !== false,
     folder: stored.systemDropZoneFolder || "",
   };
 }
@@ -162,6 +166,10 @@ export function useSystemSettings({ initializeBackend = true }: { initializeBack
         if (typeof stored.minimizeToTray === "boolean") {
           await invoke("set_minimize_to_tray", { enabled: stored.minimizeToTray }).catch(() => {});
         }
+        // Sincronizar modo de pantalla completa antes de aplicar la visibilidad al arrancar.
+        await invoke("system_drop_zone_set_hide_in_fullscreen", {
+          enabled: stored.systemDropZoneHideInFullscreen !== false,
+        }).catch(() => {});
         // La zona de recepción del sistema se muestra u oculta al arrancar.
         if (typeof stored.systemDropZoneEnabled === "boolean") {
           await invoke("system_drop_zone_set_visible", {
@@ -203,6 +211,8 @@ export function useSystemSettings({ initializeBackend = true }: { initializeBack
               screenCaptureFolder: stored.screenCaptureFolder ?? prev.screenCaptureFolder,
               screenRecordingFolder: stored.screenRecordingFolder ?? prev.screenRecordingFolder,
               systemDropZoneEnabled: stored.systemDropZoneEnabled ?? prev.systemDropZoneEnabled,
+              systemDropZoneHideInFullscreen:
+                stored.systemDropZoneHideInFullscreen ?? prev.systemDropZoneHideInFullscreen,
               systemDropZoneFolder: stored.systemDropZoneFolder ?? prev.systemDropZoneFolder,
               enabledTools: stored.enabledTools ?? prev.enabledTools,
             };
@@ -407,6 +417,16 @@ export function useSystemSettings({ initializeBackend = true }: { initializeBack
     void invoke("system_drop_zone_set_visible", { visible: enabled }).catch(() => {});
   }, []);
 
+  const setSystemDropZoneHideInFullscreen = useCallback((enabled: boolean) => {
+    setSettings((prev) => {
+      const next = { ...prev, systemDropZoneHideInFullscreen: enabled };
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
+      notifySettingsChanged(next);
+      return next;
+    });
+    void invoke("system_drop_zone_set_hide_in_fullscreen", { enabled }).catch(() => {});
+  }, []);
+
   const setSystemDropZoneFolder = useCallback((folder: string) => {
     setSettings((prev) => {
       const next = { ...prev, systemDropZoneFolder: folder };
@@ -434,6 +454,7 @@ export function useSystemSettings({ initializeBackend = true }: { initializeBack
     screenCaptureFolder: settings.screenCaptureFolder || "",
     screenRecordingFolder: settings.screenRecordingFolder || "",
     systemDropZoneEnabled: settings.systemDropZoneEnabled !== false,
+    systemDropZoneHideInFullscreen: settings.systemDropZoneHideInFullscreen !== false,
     systemDropZoneFolder: settings.systemDropZoneFolder || "",
     enabledTools: settings.enabledTools,
     setQuickLookShortcut,
@@ -450,6 +471,7 @@ export function useSystemSettings({ initializeBackend = true }: { initializeBack
     setScreenCaptureFolder,
     setScreenRecordingFolder,
     setSystemDropZoneEnabled,
+    setSystemDropZoneHideInFullscreen,
     setSystemDropZoneFolder,
     setToolEnabled,
   };

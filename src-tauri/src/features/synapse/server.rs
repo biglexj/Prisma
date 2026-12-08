@@ -519,9 +519,10 @@ fn send_http_response(stream: &mut TcpStream, status_code: u16, content_type: &s
 
 fn bring_main_window_to_front(app: &AppHandle) {
     if let Some(w) = app.get_webview_window("main") {
-        let _ = w.unminimize();
-        let _ = w.show();
-        let _ = w.set_focus();
+        crate::app::commands::quick_look::show_main_window(
+            &w,
+            crate::app::commands::quick_look::is_main_window_was_maximized(),
+        );
     }
 }
 

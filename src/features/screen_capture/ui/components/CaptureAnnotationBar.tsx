@@ -1,8 +1,10 @@
 import { Icon } from "../../../../shared/ui/Icon";
+import type { CSSProperties } from "react";
 import type { AnnotationTool } from "../../model/types";
 import { ANNOTATION_KEYS, CAPTURE_PALETTE, CAPTURE_STROKE_WIDTHS } from "../../model/captureControls";
 
 interface CaptureAnnotationBarProps {
+  style?: CSSProperties;
   activeTool: AnnotationTool;
   setActiveTool: (tool: AnnotationTool) => void;
   activeColor: string;
@@ -22,6 +24,7 @@ interface CaptureAnnotationBarProps {
 }
 
 export function CaptureAnnotationBar({
+  style,
   activeTool,
   setActiveTool,
   activeColor,
@@ -42,6 +45,7 @@ export function CaptureAnnotationBar({
   return (
     <div
       className="capture-annotation-floating-bar"
+      style={style}
       role="toolbar"
       aria-label="Herramientas de anotación"
       onClick={(e) => e.stopPropagation()}

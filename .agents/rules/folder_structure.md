@@ -47,7 +47,7 @@ Prisma/                             # Raíz del repositorio
 │   └── tauri.conf.json             # Configuración oficial del bundle Tauri (ventanas, títulos, iconos)
 ├── scratch/                        # Scripts utilitarios de mantenimiento (solo raíz)
 ├── temp/                           # Archivos temporales de trabajo (ignorado en .gitignore)
-├── test/                           # Scripts de prueba temporales (ignorado en .gitignore)
+├── tests/                          # Pruebas y scripts de diagnóstico
 ├── .agents/rules/base.md                        # Instrucciones principales del agente (raíz)
 ├── LICENSE                         # Licencia MIT
 ├── NOTICE.md                       # Avisos legales y atribuciones
@@ -76,7 +76,7 @@ Prisma/                             # Raíz del repositorio
 ### ✅ PERMITIDO
 - Crear sub-componentes dentro de la carpeta de su feature en `src/features/[feature]/`.
 - Crear componentes en `src/shared/components/` solo si son usados por **2 o más** features distintas.
-- Usar `test/` en la raíz para scripts temporales de prueba.
+- Usar `tests/` como carpeta única de pruebas y diagnósticos; los artefactos temporales van en `temp/`.
 - Usar `scratch/` en la raíz para scripts de mantenimiento, organizados en subcategorías.
 - Usar `temp/` en la raíz para archivos temporales de sesión.
 

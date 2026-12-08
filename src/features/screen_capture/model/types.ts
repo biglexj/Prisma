@@ -77,8 +77,6 @@ export interface CaptureSessionInit {
   defaultMode: CaptureMode;
   /** `image` para captura puntual, `video` para preparar una grabación. */
   intent: CaptureIntent;
-  /** Fotograma inicial; null durante la preparación de vídeo. */
-  snapshotDataUrl: string | null;
 }
 
 export interface EditorPayload {

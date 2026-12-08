@@ -2,6 +2,7 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { SystemDropZone } from "./app/ui/SystemDropZone";
 import "./app/styles.css";
+import "./shared/ui/globalTooltips";
 
 /**
  * Entrada propia de la barra superior Synapse.

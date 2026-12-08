@@ -11,6 +11,8 @@ Consultar primero [Documentación Core](../../../Docs/README.md) y seleccionar s
 - [Calidad y entrega proporcionales](../../../Docs/global/quality/quality-baseline.md): build para ajustes visuales pequeños; pruebas pertinentes para elementos, lógica o páginas nuevos y cambios grandes; revisión acotada para documentación.
 - [Procesos según alcance](../../../Docs/global/documentation/process-workflow.md): no añadir fases, archivos ni nuevas aprobaciones por rutina a ajustes pequeños ya autorizados.
 - [Diseño común](../../../Docs/global/design/design_system.md) y [textos de interfaz](../../../Docs/global/design/interface-writing.md): contenido preciso, espacio útil, mínimo scroll innecesario, fondo global y presets compartidos, conservando la identidad del producto.
+- [Tooltips](../../../Docs/global/design/tooltips.md): consultar al modificar ayudas emergentes; acciones breves en controles de solo icono, sin repetir texto visible ni restaurar el `title` nativo descartado.
+- [Sombras y luces de apoyo](../../../Docs/global/design/support-effects.md): halo con caída no uniforme y bordes transparentes; conservar paridad entre efectos reales y vistas previas.
 - [Estilo de comunicación](../../../Docs/global/agents/communication-style.md): registro «Scientific Elegant» en resúmenes y cierres; no aplica a los textos de interfaz ni a la documentación entregable.
 - [Reglas de trabajo del agente](../../../Docs/global/documentation/agent-working-rules.md): entrada única, límite de 12.000 caracteres por archivo de reglas y commits de resguardo.
 - [Comandos mediante Mise](../../../Docs/global/architecture/mise-command-standard.md) y [scripts y alias](../../../Docs/global/architecture/command-scripts-standard.md): Mise es la interfaz de comandos; los scripts de `package.json` son implementación, no interfaz.
@@ -52,7 +54,7 @@ Entrada única de instrucciones: `.agents/rules/base.md`. No se crean `AGENTS.md
 
 - Rama de trabajo `preview`; el merge a `main` ocurre solo con la instrucción explícita de lanzar versión, conforme al [protocolo de Core](../../../Docs/global/releases/protocolo_lanzamiento_actualizacion.md).
 - El trabajo planificado vive en `process/active/YYYY-MM-DD_objetivo/` con `PLAN.md`, `TASKS.md`, `VALIDATION.md` y `APPROVAL.md`; `ROADMAP.md` conserva los pendientes generales.
-- Carpetas de trabajo: `temp/` para borradores y tareas puntuales (ignorada), `scratch/` para utilidades de mantenimiento en la raíz, `test/` para pruebas temporales (ignorada).
+- Carpetas de trabajo: `temp/` para borradores, artefactos y tareas puntuales (ignorada), `scratch/` para utilidades de mantenimiento en la raíz, `tests/` como carpeta única de pruebas y diagnósticos.
 
 ## Referencias locales especializadas
 

@@ -300,8 +300,6 @@ export function renderFluid(rc: RenderContext) {
   const thumbX = Math.min(Math.max(progressX, rx), width - rx);
 
   ctx.save();
-  ctx.shadowColor = "rgba(0, 0, 0, 0.35)";
-  ctx.shadowBlur = 5;
   ctx.fillStyle = thumbColor;
   ctx.beginPath();
   ctx.ellipse(thumbX, centerY, rx, ry, 0, 0, Math.PI * 2);
@@ -585,8 +583,6 @@ export function renderVinylTape(rc: RenderContext) {
   const thumbX = Math.min(Math.max(progressX - thumbWidth / 2, 0), width - thumbWidth);
 
   ctx.save();
-  ctx.shadowColor = "rgba(0, 0, 0, 0.4)";
-  ctx.shadowBlur = 4;
   ctx.fillStyle = "#e1e4e8";
   ctx.beginPath();
   ctx.roundRect(thumbX, centerY - thumbHeight / 2, thumbWidth, thumbHeight, 2);
@@ -1013,28 +1009,34 @@ export function renderLaser(rc: RenderContext) {
   const bladeWidth = Math.min(width - hiltWidth, Math.max(2, (progressX / width) * (width - hiltWidth)));
   const bladeTipX = hiltWidth + bladeWidth;
 
-  // Resplandor exterior
+  // Luz protagonista: halo intenso y pulsante, con caída hasta transparencia.
   ctx.save();
-  ctx.shadowColor = "#ef4444";
-  ctx.shadowBlur = 20;
-  ctx.fillStyle = "#ef4444";
-  ctx.fillRect(hiltWidth, centerY - 4, bladeWidth, 8);
+  const breath = isPlaying ? Math.sin(state.animationTime * (2 * Math.PI / 2.8)) * 0.5 + 0.5 : 0.5;
+  const haloPeak = 0.78 + breath * 0.12;
+  const haloHalfHeight = Math.min(12, centerY);
+  const halo = ctx.createLinearGradient(0, centerY - haloHalfHeight, 0, centerY + haloHalfHeight);
+  halo.addColorStop(0, "rgba(239, 68, 68, 0)");
+  halo.addColorStop(0.15, `rgba(239, 68, 68, ${haloPeak * 0.2})`);
+  halo.addColorStop(0.35, `rgba(239, 68, 68, ${haloPeak * 0.7})`);
+  halo.addColorStop(0.5, `rgba(239, 68, 68, ${haloPeak})`);
+  halo.addColorStop(0.65, `rgba(239, 68, 68, ${haloPeak * 0.7})`);
+  halo.addColorStop(0.85, `rgba(239, 68, 68, ${haloPeak * 0.2})`);
+  halo.addColorStop(1, "rgba(239, 68, 68, 0)");
+  ctx.shadowBlur = 0;
+  ctx.fillStyle = halo;
+  ctx.fillRect(hiltWidth, centerY - haloHalfHeight, bladeWidth, haloHalfHeight * 2);
 
-  // Resplandor interior
-  ctx.shadowBlur = 10;
-  ctx.fillStyle = "#fca5a5";
+  // Hoja sólida: conserva su identidad; la intensidad máxima limita solo el halo.
+  ctx.fillStyle = "#ff5b5b";
   ctx.fillRect(hiltWidth, centerY - 2, bladeWidth, 4);
 
-  // Núcleo blanco con punta redondeada
+  // Núcleo blanco con extremos rectos
   ctx.shadowBlur = 0;
   ctx.fillStyle = "#ffffff";
-  ctx.beginPath();
-  ctx.roundRect(hiltWidth, centerY - 1, bladeWidth, 2, 1);
-  ctx.fill();
+  ctx.fillRect(hiltWidth, centerY - 1, bladeWidth, 2);
 
   // Zumbido en la punta
   if (isPlaying) {
-    const breath = Math.sin(state.animationTime * (2 * Math.PI / 2.8)) * 0.5 + 0.5;
     ctx.fillStyle = `rgba(255, 255, 255, ${0.7 + breath * 0.15})`;
     ctx.beginPath();
     ctx.arc(Math.max(hiltWidth + 1, bladeTipX - 1.5), centerY, 2.3 + breath * 0.3, 0, Math.PI * 2);
@@ -1064,10 +1066,6 @@ function drawCapsuleThumb(
   if (glowColor) {
     ctx.shadowColor = glowColor;
     ctx.shadowBlur = 6;
-  } else {
-    ctx.shadowColor = "rgba(0, 0, 0, 0.35)";
-    ctx.shadowBlur = 4;
-    ctx.shadowOffsetY = 1;
   }
 
   ctx.fillStyle = thumbColor;

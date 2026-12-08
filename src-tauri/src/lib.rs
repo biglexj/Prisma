@@ -110,7 +110,7 @@ use app::commands::screen_capture::{
 };
 use app::commands::drop_zone::{
     drop_zone_copy_file, drop_zone_default_folder, drop_zone_is_active, drop_zone_pointer_inside, native_drag_mouse_contact_active,
-    system_drop_zone_set_active, system_drop_zone_set_size, system_drop_zone_set_visible,
+    system_drop_zone_set_active, system_drop_zone_set_hide_in_fullscreen, system_drop_zone_set_size, system_drop_zone_set_visible,
     vault_add, vault_list, vault_log, vault_remove, vault_toggle_pin,
 };
 use app::commands::vault::VaultState;
@@ -274,9 +274,7 @@ pub fn run() {
                     infrastructure::auth::deeplink::stash(callback);
                 }
                 if let Some(w) = app.get_webview_window("main") {
-                    let _ = w.unminimize();
-                    let _ = w.show();
-                    let _ = w.set_focus();
+                    app::commands::quick_look::show_main_window(&w, app::commands::quick_look::is_main_window_was_maximized());
                 }
                 return;
             }
@@ -299,9 +297,7 @@ pub fn run() {
 
             if let Some(send_file) = synapse_send {
                 if let Some(w) = app.get_webview_window("main") {
-                    let _ = w.unminimize();
-                    let _ = w.show();
-                    let _ = w.set_focus();
+                    app::commands::quick_look::show_main_window(&w, app::commands::quick_look::is_main_window_was_maximized());
                     let _ = app.emit("prisma://synapse-send", send_file);
                 }
                 return;
@@ -314,9 +310,7 @@ pub fn run() {
                 if arg_str.starts_with("prisma://") || arg_str.starts_with("aurora-synapse://") {
                     if let Some(parsed) = features::synapse::parse_prisma_uri(&arg_str) {
                         if let Some(w) = app.get_webview_window("main") {
-                            let _ = w.unminimize();
-                            let _ = w.show();
-                            let _ = w.set_focus();
+                            app::commands::quick_look::show_main_window(&w, app::commands::quick_look::is_main_window_was_maximized());
                             let event = features::synapse::SynapseOpenMediaEvent {
                                 path: parsed.path,
                                 current_time: parsed.current_time_sec,
@@ -349,9 +343,7 @@ pub fn run() {
                     }
 
                     if let Some(w) = app.get_webview_window("main") {
-                        let _ = w.unminimize();
-                        let _ = w.show();
-                        let _ = w.set_focus();
+                        app::commands::quick_look::show_main_window(&w, app::commands::quick_look::is_main_window_was_maximized());
                         let _ = app.emit("prisma://open-media", file_path);
                     }
                     return;
@@ -359,14 +351,13 @@ pub fn run() {
             }
 
             if let Some(w) = app.get_webview_window("main") {
-                let _ = w.unminimize();
-                let _ = w.show();
-                let _ = w.set_focus();
+                app::commands::quick_look::show_main_window(&w, app::commands::quick_look::is_main_window_was_maximized());
             }
         }));
     }
 
     builder = builder
+        .register_asynchronous_uri_scheme_protocol("capture-snapshot", features::screen_capture::serve_snapshot)
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
@@ -390,6 +381,19 @@ pub fn run() {
         .manage(app::commands::playback::GlobalMultiOutputShortcutStatus::default())
         .manage(std::sync::Arc::new(crate::infrastructure::media::passthru::PassthruService::new()))
         .setup(move |app| {
+            // Si el arranque es interactivo (no autoinicio ni Quick Look),
+            // pre-maximizar la ventana mientras sigue oculta (cloaked en DWM)
+            // para que WebView2 haga el primer render directamente a pantalla completa.
+            if let Some(main_window) = app.get_webview_window("main") {
+                if is_dev_mode {
+                    let _ = main_window.set_title("Prisma (Dev) · Tu espacio de multimedia");
+                }
+                apply_default_3_2_main_window_bounds(&main_window);
+                if !is_autostart && !is_explicit_quicklook {
+                    app::commands::quick_look::prepare_main_window_maximized(&main_window);
+                }
+            }
+
             #[cfg(target_os = "windows")]
             {
                 use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
@@ -599,21 +603,12 @@ pub fn run() {
                     }
                 }
 
-                if is_dev_mode {
-                    let _ = main_window.set_title("Prisma (Dev) · Tu espacio de multimedia");
-                    let _ = main_window.set_size(tauri::Size::Logical(tauri::LogicalSize {
-                        width: 1200.0,
-                        height: 800.0,
-                    }));
-                    let _ = main_window.center();
-                }
                 if is_autostart || is_explicit_quicklook {
-                    let _ = main_window.hide();
+                    // La ventana ya nace oculta (`visible: false` en tauri.conf.json).
+                    // No invocar `show`/`hide` innecesarios para evitar que Windows
+                    // reemplace la primera llamada a ShowWindow por SW_SHOWNORMAL.
                 } else {
-                    let _ = main_window.show();
-                    let _ = main_window.unminimize();
-                    let _ = main_window.maximize();
-                    let _ = main_window.set_focus();
+                    app::commands::quick_look::show_main_window(&main_window, true);
                 }
 
                 let win_clone = main_window.clone();
@@ -766,10 +761,7 @@ pub fn run() {
                         }
                         "wallpaper_open" => {
                             if let Some(w) = app.get_webview_window("main") {
-                                let _ = w.unminimize();
-                                let _ = w.show();
-                                let _ = w.maximize();
-                                let _ = w.set_focus();
+                                app::commands::quick_look::show_main_window(&w, app::commands::quick_look::is_main_window_was_maximized());
                                 let _ = w.emit("prisma://navigate", "live_wallpapers");
                             }
                         }
@@ -777,27 +769,18 @@ pub fn run() {
                         "recording_show" => app::commands::screen_capture::show_recording_controls(app),
                         "show" => {
                             if let Some(w) = app.get_webview_window("main") {
-                                let _ = w.unminimize();
-                                let _ = w.show();
-                                let _ = w.maximize();
-                                let _ = w.set_focus();
+                                app::commands::quick_look::show_main_window(&w, app::commands::quick_look::is_main_window_was_maximized());
                             }
                         }
                         "equalizer" => {
                             if let Some(w) = app.get_webview_window("main") {
-                                let _ = w.unminimize();
-                                let _ = w.show();
-                                let _ = w.maximize();
-                                let _ = w.set_focus();
+                                app::commands::quick_look::show_main_window(&w, app::commands::quick_look::is_main_window_was_maximized());
                                 let _ = w.emit("prisma://navigate", "equalizer");
                             }
                         }
                         "settings" => {
                             if let Some(w) = app.get_webview_window("main") {
-                                let _ = w.unminimize();
-                                let _ = w.show();
-                                let _ = w.maximize();
-                                let _ = w.set_focus();
+                                app::commands::quick_look::show_main_window(&w, app::commands::quick_look::is_main_window_was_maximized());
                                 let _ = w.emit("prisma://navigate", "settings");
                             }
                         }
@@ -826,10 +809,7 @@ pub fn run() {
                         } => {
                             let app = tray.app_handle();
                             if let Some(w) = app.get_webview_window("main") {
-                                let _ = w.unminimize();
-                                let _ = w.show();
-                                let _ = w.maximize();
-                                let _ = w.set_focus();
+                                app::commands::quick_look::show_main_window(&w, app::commands::quick_look::is_main_window_was_maximized());
                             }
                         }
                         _ => {}
@@ -842,11 +822,9 @@ pub fn run() {
         .on_window_event(|window, event| {
             if window.label() == "main" {
                 if let WindowEvent::Resized(_) = event {
-                    if let Ok(is_min) = window.is_minimized() {
-                        if !is_min {
-                            if let Ok(max) = window.is_maximized() {
-                                app::commands::quick_look::record_main_window_maximized(max);
-                            }
+                    if window.is_visible().unwrap_or(false) && !window.is_minimized().unwrap_or(false) {
+                        if let Ok(max) = window.is_maximized() {
+                            app::commands::quick_look::record_main_window_maximized(max);
                         }
                     }
                 }
@@ -1156,6 +1134,7 @@ pub fn run() {
             system_drop_zone_set_active,
             system_drop_zone_set_size,
             system_drop_zone_set_visible,
+            system_drop_zone_set_hide_in_fullscreen,
             drop_zone_default_folder,
             drop_zone_copy_file,
             drop_zone_is_active,
@@ -1214,5 +1193,145 @@ pub fn run() {
                 let _ = service.stop();
             }
         });
+}
+
+fn compute_3_2_rect_in_area(
+    mon_w: f64,
+    mon_h: f64,
+    work_w: f64,
+    work_h: f64,
+    min_w: f64,
+    min_h: f64,
+) -> (f64, f64) {
+    let mon_w = mon_w.max(1.0);
+    let mon_h = mon_h.max(1.0);
+    let work_w = work_w.max(1.0);
+    let work_h = work_h.max(1.0);
+    let min_w = min_w.min(work_w);
+    let min_h = min_h.min(work_h);
+
+    let ref_h = if mon_w >= mon_h {
+        mon_h * (2.0 / 3.0)
+    } else {
+        (mon_w * (2.0 / 3.0)).min(mon_h * (2.0 / 3.0))
+    };
+
+    let min_h_3_2 = min_h.max(min_w * (2.0 / 3.0));
+    let max_h_3_2 = work_h.min(work_w * (2.0 / 3.0));
+
+    if min_h_3_2 <= max_h_3_2 {
+        let h = ref_h.clamp(min_h_3_2, max_h_3_2).round().clamp(min_h, work_h);
+        let w = (h * 1.5).round().clamp(min_w, work_w);
+        (w, h)
+    } else {
+        let w = (ref_h * 1.5).clamp(min_w, work_w).round();
+        let h = ref_h.clamp(min_h, work_h).round();
+        (w, h)
+    }
+}
+
+fn apply_default_3_2_main_window_bounds(main_window: &tauri::WebviewWindow) {
+    #[cfg(target_os = "windows")]
+    {
+        if let Ok(hwnd) = main_window.hwnd() {
+            use windows::Win32::Foundation::{HWND, RECT};
+            use windows::Win32::Graphics::Dwm::{DwmGetWindowAttribute, DWMWA_EXTENDED_FRAME_BOUNDS};
+            use windows::Win32::Graphics::Gdi::{
+                GetMonitorInfoW, MonitorFromWindow, MONITORINFO, MONITOR_DEFAULTTONEAREST,
+            };
+            use windows::Win32::UI::WindowsAndMessaging::{
+                GetClientRect, GetWindowRect, SetWindowPos, SWP_NOACTIVATE, SWP_NOZORDER,
+            };
+
+            let win_hwnd = HWND(hwnd.0);
+            unsafe {
+                let hmon = MonitorFromWindow(win_hwnd, MONITOR_DEFAULTTONEAREST);
+                if !hmon.is_invalid() {
+                    let mut mi = MONITORINFO {
+                        cbSize: std::mem::size_of::<MONITORINFO>() as u32,
+                        ..Default::default()
+                    };
+                    if GetMonitorInfoW(hmon, &mut mi).as_bool() {
+                        let mon_w = (mi.rcMonitor.right - mi.rcMonitor.left).max(1) as f64;
+                        let mon_h = (mi.rcMonitor.bottom - mi.rcMonitor.top).max(1) as f64;
+                        let work_w = (mi.rcWork.right - mi.rcWork.left).max(1) as f64;
+                        let work_h = (mi.rcWork.bottom - mi.rcWork.top).max(1) as f64;
+                        let scale = main_window.scale_factor().unwrap_or(1.0).max(0.5);
+
+                        let mut frame = RECT::default();
+                        let mut client = RECT::default();
+                        let mut win_rect = RECT::default();
+                        if DwmGetWindowAttribute(
+                            win_hwnd,
+                            DWMWA_EXTENDED_FRAME_BOUNDS,
+                            (&mut frame as *mut RECT).cast(),
+                            std::mem::size_of::<RECT>() as u32,
+                        )
+                        .is_ok()
+                            && GetClientRect(win_hwnd, &mut client).is_ok()
+                            && GetWindowRect(win_hwnd, &mut win_rect).is_ok()
+                        {
+                            let extra_frame_w =
+                                ((frame.right - frame.left) - (client.right - client.left)).max(0) as f64;
+                            let extra_frame_h =
+                                ((frame.bottom - frame.top) - (client.bottom - client.top)).max(0) as f64;
+                            let min_frame_w = (480.0 * scale + extra_frame_w).min(work_w);
+                            let min_frame_h = (520.0 * scale + extra_frame_h).min(work_h);
+
+                            let (target_w, target_h) = compute_3_2_rect_in_area(
+                                mon_w,
+                                mon_h,
+                                work_w,
+                                work_h,
+                                min_frame_w,
+                                min_frame_h,
+                            );
+
+                            let dwm_extra_w =
+                                (win_rect.right - win_rect.left) - (frame.right - frame.left);
+                            let dwm_extra_h =
+                                (win_rect.bottom - win_rect.top) - (frame.bottom - frame.top);
+                            let frame_left_offset = frame.left - win_rect.left;
+                            let frame_top_offset = frame.top - win_rect.top;
+
+                            let target_vis_x =
+                                mi.rcWork.left + ((work_w - target_w) * 0.5).round() as i32;
+                            let target_vis_y =
+                                mi.rcWork.top + ((work_h - target_h) * 0.5).round() as i32;
+
+                            let win_x = target_vis_x - frame_left_offset;
+                            let win_y = target_vis_y - frame_top_offset;
+                            let win_w = target_w.round() as i32 + dwm_extra_w;
+                            let win_h = target_h.round() as i32 + dwm_extra_h;
+
+                            let _ = SetWindowPos(
+                                win_hwnd,
+                                None,
+                                win_x,
+                                win_y,
+                                win_w,
+                                win_h,
+                                SWP_NOZORDER | SWP_NOACTIVATE,
+                            );
+                            return;
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if let Ok(Some(monitor)) = main_window.current_monitor() {
+        let scale = monitor.scale_factor().max(0.5);
+        let mon_w = f64::from(monitor.size().width) / scale;
+        let mon_h = f64::from(monitor.size().height) / scale;
+        let work_w = f64::from(monitor.work_area().size.width) / scale;
+        let work_h = f64::from(monitor.work_area().size.height) / scale;
+        let (w, h) = compute_3_2_rect_in_area(mon_w, mon_h, work_w, work_h, 480.0, 520.0);
+        let _ = main_window.set_size(tauri::Size::Logical(tauri::LogicalSize::new(w, h)));
+    } else {
+        let _ = main_window.set_size(tauri::Size::Logical(tauri::LogicalSize::new(1080.0, 720.0)));
+    }
+    let _ = main_window.center();
 }
 // Trigger rebuild for native drag preview (CreateBitmap with 32bppPBGRA)

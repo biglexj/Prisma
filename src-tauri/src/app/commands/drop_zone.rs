@@ -65,6 +65,9 @@ fn place(zone: &tauri::WebviewWindow, width: i32, height: i32) {
 /// cursor con el rectángulo de la ventana.
 #[tauri::command]
 pub fn drop_zone_pointer_inside(zone: tauri::WebviewWindow, activation_area: Option<bool>) -> bool {
+    if !ZONE_CURRENTLY_SHOWN.load(Ordering::Relaxed) {
+        return false;
+    }
     #[cfg(windows)]
     {
         use windows::Win32::Foundation::POINT;
@@ -119,6 +122,301 @@ pub const VAULT_SHORTCUT: &str = "Ctrl+Shift+U";
 /// Evento que le pide a la ventana de la bóveda que se abra.
 pub const VAULT_OPEN_EVENT: &str = "prisma:vault-open";
 
+/// Evento que le pide a la ventana de la bóveda que se colapse al ocultarse.
+pub const VAULT_HIDE_EVENT: &str = "prisma:vault-hide";
+
+/// Preferencia del usuario: mostrar o no la barra superior Synapse.
+static ZONE_USER_ENABLED: AtomicBool = AtomicBool::new(true);
+/// Preferencia del usuario: ocultar automáticamente en juegos o apps en pantalla completa.
+static ZONE_HIDE_IN_FULLSCREEN: AtomicBool = AtomicBool::new(true);
+/// Estado actual detectado de pantalla completa en el monitor activo.
+static ZONE_FULLSCREEN_ACTIVE: AtomicBool = AtomicBool::new(false);
+/// Estado efectivo de visibilidad de la ventana `system_drop_zone`.
+static ZONE_CURRENTLY_SHOWN: AtomicBool = AtomicBool::new(false);
+/// Evita iniciar más de un hilo observador de pantalla completa.
+static FULLSCREEN_WATCHER_STARTED: AtomicBool = AtomicBool::new(false);
+
+pub(crate) fn should_zone_be_visible(
+    user_enabled: bool,
+    hide_in_fullscreen: bool,
+    fullscreen_active: bool,
+) -> bool {
+    user_enabled && !(hide_in_fullscreen && fullscreen_active)
+}
+
+fn is_ignored_shell_class(class_name: &str) -> bool {
+    matches!(
+        class_name,
+        "Progman"
+            | "WorkerW"
+            | "Shell_TrayWnd"
+            | "Shell_SecondaryTrayWnd"
+            | "PrismaDesktopWallpaperHost"
+    )
+}
+
+fn is_fullscreen_window_rect(
+    window: (i32, i32, i32, i32),
+    monitor: (i32, i32, i32, i32),
+    is_zoomed: bool,
+    has_caption: bool,
+) -> bool {
+    // Una ventana maximizada normal con barra de título no cuenta como pantalla completa,
+    // incluso si la barra de tareas de Windows se oculta automáticamente.
+    if is_zoomed && has_caption {
+        return false;
+    }
+    if monitor.2 - monitor.0 <= 0 || monitor.3 - monitor.1 <= 0 {
+        return false;
+    }
+    window.0 <= monitor.0 && window.1 <= monitor.1 && window.2 >= monitor.2 && window.3 >= monitor.3
+}
+
+fn zone_hwnd_raw(zone: &tauri::WebviewWindow) -> Option<isize> {
+    #[cfg(windows)]
+    {
+        zone.hwnd().ok().map(|hwnd| hwnd.0 as isize)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = zone;
+        None
+    }
+}
+
+fn show_zone_no_activate(zone: &tauri::WebviewWindow) {
+    #[cfg(windows)]
+    {
+        use windows::Win32::UI::WindowsAndMessaging::{
+            SetWindowPos, HWND_TOPMOST, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_SHOWWINDOW,
+        };
+        if let Ok(hwnd) = zone.hwnd() {
+            unsafe {
+                let _ = SetWindowPos(
+                    windows::Win32::Foundation::HWND(hwnd.0),
+                    HWND_TOPMOST,
+                    0,
+                    0,
+                    0,
+                    0,
+                    SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW,
+                );
+            }
+        }
+        let _ = zone.with_webview(|webview| unsafe {
+            let _ = webview.controller().SetIsVisible(true);
+        });
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = zone.show();
+    }
+}
+
+fn hide_zone(zone: &tauri::WebviewWindow) {
+    #[cfg(windows)]
+    {
+        use windows::Win32::UI::WindowsAndMessaging::{ShowWindow, SW_HIDE};
+        if let Ok(hwnd) = zone.hwnd() {
+            unsafe {
+                let _ = ShowWindow(windows::Win32::Foundation::HWND(hwnd.0), SW_HIDE);
+            }
+        }
+        let _ = zone.with_webview(|webview| unsafe {
+            let _ = webview.controller().SetIsVisible(false);
+        });
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = zone.hide();
+    }
+}
+
+fn is_fullscreen_app_active(zone_hwnd_raw: Option<isize>) -> bool {
+    #[cfg(windows)]
+    unsafe {
+        use std::ffi::c_void;
+        use windows::Win32::Foundation::{BOOL, RECT};
+        use windows::Win32::Graphics::Dwm::{
+            DwmGetWindowAttribute, DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS,
+        };
+        use windows::Win32::Graphics::Gdi::{
+            GetMonitorInfoW, MonitorFromWindow, MONITORINFO, MONITOR_DEFAULTTONEAREST,
+        };
+        use windows::Win32::UI::Shell::{
+            SHQueryUserNotificationState, QUNS_BUSY, QUNS_PRESENTATION_MODE,
+            QUNS_RUNNING_D3D_FULL_SCREEN,
+        };
+        use windows::Win32::UI::WindowsAndMessaging::{
+            GetClassNameW, GetDesktopWindow, GetForegroundWindow, GetShellWindow, GetWindowLongW,
+            GetWindowRect, IsIconic, IsWindowVisible, IsZoomed, GWL_STYLE, WS_CAPTION, WS_CHILD,
+        };
+
+        let foreground = GetForegroundWindow();
+        if let Some(own_hwnd) = zone_hwnd_raw {
+            if !foreground.is_invalid() && foreground.0 as isize == own_hwnd {
+                return false;
+            }
+        }
+
+        let is_ignored_foreground = if foreground.is_invalid()
+            || foreground == GetDesktopWindow()
+            || foreground == GetShellWindow()
+            || !IsWindowVisible(foreground).as_bool()
+            || IsIconic(foreground).as_bool()
+        {
+            true
+        } else {
+            let mut name = [0u16; 128];
+            let count = GetClassNameW(foreground, &mut name);
+            let class_name = String::from_utf16_lossy(&name[..count.max(0) as usize]);
+            is_ignored_shell_class(&class_name)
+        };
+
+        if let Ok(state) = SHQueryUserNotificationState() {
+            if state == QUNS_RUNNING_D3D_FULL_SCREEN || state == QUNS_PRESENTATION_MODE {
+                return true;
+            }
+            if state == QUNS_BUSY && !is_ignored_foreground {
+                return true;
+            }
+        }
+
+        if is_ignored_foreground {
+            return false;
+        }
+
+        let mut cloaked: u32 = 0;
+        if DwmGetWindowAttribute(
+            foreground,
+            DWMWA_CLOAKED,
+            (&mut cloaked as *mut u32).cast::<c_void>(),
+            std::mem::size_of::<u32>() as u32,
+        )
+        .is_ok()
+            && cloaked != 0
+        {
+            return false;
+        }
+
+        let style = GetWindowLongW(foreground, GWL_STYLE) as u32;
+        if (style & WS_CHILD.0) != 0 {
+            return false;
+        }
+        let has_caption = (style & WS_CAPTION.0) == WS_CAPTION.0;
+        let is_zoomed = IsZoomed(foreground).as_bool();
+
+        let mut rect = RECT::default();
+        if DwmGetWindowAttribute(
+            foreground,
+            DWMWA_EXTENDED_FRAME_BOUNDS,
+            (&mut rect as *mut RECT).cast::<c_void>(),
+            std::mem::size_of::<RECT>() as u32,
+        )
+        .is_err()
+            && GetWindowRect(foreground, &mut rect).is_err()
+        {
+            return false;
+        }
+
+        let mut monitor = MONITORINFO {
+            cbSize: std::mem::size_of::<MONITORINFO>() as u32,
+            ..Default::default()
+        };
+        let hmonitor = MonitorFromWindow(foreground, MONITOR_DEFAULTTONEAREST);
+        if hmonitor.is_invalid() || GetMonitorInfoW(hmonitor, &mut monitor) == BOOL(0) {
+            return false;
+        }
+
+        is_fullscreen_window_rect(
+            (rect.left, rect.top, rect.right, rect.bottom),
+            (
+                monitor.rcMonitor.left,
+                monitor.rcMonitor.top,
+                monitor.rcMonitor.right,
+                monitor.rcMonitor.bottom,
+            ),
+            is_zoomed,
+            has_caption,
+        )
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = zone_hwnd_raw;
+        false
+    }
+}
+
+fn apply_zone_visibility(app: &AppHandle, force: bool) {
+    let desired = should_zone_be_visible(
+        ZONE_USER_ENABLED.load(Ordering::Relaxed),
+        ZONE_HIDE_IN_FULLSCREEN.load(Ordering::Relaxed),
+        ZONE_FULLSCREEN_ACTIVE.load(Ordering::Relaxed),
+    );
+    let was_shown = ZONE_CURRENTLY_SHOWN.swap(desired, Ordering::Relaxed);
+    if !force && desired == was_shown {
+        return;
+    }
+
+    let Some(zone) = app.get_webview_window("system_drop_zone") else {
+        return;
+    };
+
+    if desired {
+        place(&zone, ZONE_COLLAPSED.0, ZONE_COLLAPSED.1);
+        show_zone_no_activate(&zone);
+    } else {
+        ZONE_ACTIVE.store(false, Ordering::Relaxed);
+        hide_zone(&zone);
+        place(&zone, ZONE_COLLAPSED.0, ZONE_COLLAPSED.1);
+        let _ = app.emit_to("system_drop_zone", VAULT_HIDE_EVENT, ());
+    }
+}
+
+fn start_fullscreen_watcher(app: &AppHandle, zone_hwnd: Option<isize>) {
+    if FULLSCREEN_WATCHER_STARTED.swap(true, Ordering::SeqCst) {
+        return;
+    }
+
+    let app_handle = app.clone();
+    let _ = std::thread::Builder::new()
+        .name("synapse-fullscreen-watcher".into())
+        .spawn(move || {
+            loop {
+                if app_handle.get_webview_window("system_drop_zone").is_none() {
+                    break;
+                }
+
+                let user_enabled = ZONE_USER_ENABLED.load(Ordering::Relaxed);
+                let hide_in_fullscreen = ZONE_HIDE_IN_FULLSCREEN.load(Ordering::Relaxed);
+
+                if !user_enabled || !hide_in_fullscreen {
+                    ZONE_FULLSCREEN_ACTIVE.store(false, Ordering::Relaxed);
+                    std::thread::sleep(std::time::Duration::from_millis(500));
+                    continue;
+                }
+
+                if ZONE_ACTIVE.load(Ordering::Relaxed) {
+                    std::thread::sleep(std::time::Duration::from_millis(350));
+                    continue;
+                }
+
+                let fullscreen = is_fullscreen_app_active(zone_hwnd);
+                ZONE_FULLSCREEN_ACTIVE.store(fullscreen, Ordering::Relaxed);
+
+                let desired = should_zone_be_visible(true, true, fullscreen);
+                if desired != ZONE_CURRENTLY_SHOWN.load(Ordering::Relaxed) {
+                    let app_main = app_handle.clone();
+                    let _ = app_handle.run_on_main_thread(move || {
+                        apply_zone_visibility(&app_main, false);
+                    });
+                }
+
+                std::thread::sleep(std::time::Duration::from_millis(350));
+            }
+        });
+}
+
 /// Registra el atajo que abre la bóveda.
 ///
 /// La bóveda no está visible en reposo: el atajo es la forma de llegar a los
@@ -135,10 +433,14 @@ pub fn apply_vault_shortcut(app: &tauri::AppHandle) {
             return;
         }
         let app = app_handle.clone();
-        tauri::async_runtime::spawn(async move {
+        let _ = app_handle.run_on_main_thread(move || {
+            if !ZONE_USER_ENABLED.load(Ordering::Relaxed) {
+                return;
+            }
             println!("[Barra Synapse] Atajo global '{VAULT_SHORTCUT}' pulsado");
             if let Some(zone) = app.get_webview_window("system_drop_zone") {
-                let _ = zone.show();
+                ZONE_CURRENTLY_SHOWN.store(true, Ordering::Relaxed);
+                show_zone_no_activate(&zone);
                 let _ = zone.set_focus();
             }
             let _ = app.emit(VAULT_OPEN_EVENT, ());
@@ -161,7 +463,12 @@ pub fn place_at_startup(app: &AppHandle) {
     };
     let _ = zone.set_always_on_top(true);
     place(&zone, ZONE_COLLAPSED.0, ZONE_COLLAPSED.1);
-    let _ = zone.show();
+    let own_hwnd = zone_hwnd_raw(&zone);
+    if ZONE_HIDE_IN_FULLSCREEN.load(Ordering::Relaxed) {
+        ZONE_FULLSCREEN_ACTIVE.store(is_fullscreen_app_active(own_hwnd), Ordering::Relaxed);
+    }
+    apply_zone_visibility(app, true);
+    start_fullscreen_watcher(app, own_hwnd);
 }
 
 /// Marca si hay un arrastre sobre la zona.
@@ -185,6 +492,9 @@ pub fn system_drop_zone_set_size(
     background: Option<[u8; 4]>,
     focus: Option<bool>,
 ) -> Result<(), String> {
+    if !ZONE_CURRENTLY_SHOWN.load(Ordering::Relaxed) {
+        return Ok(());
+    }
     let Some(zone) = app.get_webview_window("system_drop_zone") else {
         return Ok(());
     };
@@ -207,15 +517,35 @@ pub fn system_drop_zone_set_size(
 /// Muestra u oculta la zona de recepción del sistema.
 #[tauri::command]
 pub fn system_drop_zone_set_visible(app: AppHandle, visible: bool) -> Result<(), String> {
-    let Some(zone) = app.get_webview_window("system_drop_zone") else {
-        return Ok(());
-    };
-    if visible {
-        place(&zone, ZONE_COLLAPSED.0, ZONE_COLLAPSED.1);
-        let _ = zone.show();
-    } else {
-        let _ = zone.hide();
+    ZONE_USER_ENABLED.store(visible, Ordering::Relaxed);
+    if visible && ZONE_HIDE_IN_FULLSCREEN.load(Ordering::Relaxed) {
+        let own_hwnd = app
+            .get_webview_window("system_drop_zone")
+            .as_ref()
+            .and_then(zone_hwnd_raw);
+        ZONE_FULLSCREEN_ACTIVE.store(is_fullscreen_app_active(own_hwnd), Ordering::Relaxed);
     }
+    apply_zone_visibility(&app, false);
+    Ok(())
+}
+
+/// Activa o desactiva el ocultamiento automático de la barra en aplicaciones a pantalla completa.
+#[tauri::command]
+pub fn system_drop_zone_set_hide_in_fullscreen(
+    app: AppHandle,
+    enabled: bool,
+) -> Result<(), String> {
+    ZONE_HIDE_IN_FULLSCREEN.store(enabled, Ordering::Relaxed);
+    if enabled && ZONE_USER_ENABLED.load(Ordering::Relaxed) {
+        let own_hwnd = app
+            .get_webview_window("system_drop_zone")
+            .as_ref()
+            .and_then(zone_hwnd_raw);
+        ZONE_FULLSCREEN_ACTIVE.store(is_fullscreen_app_active(own_hwnd), Ordering::Relaxed);
+    } else {
+        ZONE_FULLSCREEN_ACTIVE.store(false, Ordering::Relaxed);
+    }
+    apply_zone_visibility(&app, false);
     Ok(())
 }
 
@@ -345,5 +675,46 @@ mod tests {
         assert!(target.exists());
 
         let _ = std::fs::remove_dir_all(&temp);
+    }
+
+    #[test]
+    fn visibilidad_respeta_preferencia_usuario_y_pantalla_completa() {
+        assert!(should_zone_be_visible(true, true, false));
+        assert!(!should_zone_be_visible(true, true, true));
+        assert!(should_zone_be_visible(true, false, true));
+        assert!(should_zone_be_visible(true, false, false));
+        assert!(!should_zone_be_visible(false, true, false));
+        assert!(!should_zone_be_visible(false, true, true));
+        assert!(!should_zone_be_visible(false, false, false));
+        assert!(!should_zone_be_visible(false, false, true));
+    }
+
+    #[test]
+    fn detecta_pantalla_completa_sin_bordes_y_evita_maximizadas_normales() {
+        let primary = (0, 0, 1920, 1080);
+        let secondary = (-1920, 0, 0, 1080);
+
+        assert!(is_fullscreen_window_rect(primary, primary, false, false));
+        assert!(is_fullscreen_window_rect((-4, -4, 1924, 1084), primary, false, false));
+        assert!(is_fullscreen_window_rect(secondary, secondary, false, false));
+
+        // Ventana maximizada normal (con barra de título), incluso con barra de tareas auto-ocultable.
+        assert!(!is_fullscreen_window_rect(primary, primary, true, true));
+        assert!(!is_fullscreen_window_rect((0, 0, 1920, 1032), primary, true, true));
+
+        // Ventana flotante o monitor inválido.
+        assert!(!is_fullscreen_window_rect((100, 100, 1200, 800), primary, false, false));
+        assert!(!is_fullscreen_window_rect(primary, (0, 0, 0, 0), false, false));
+    }
+
+    #[test]
+    fn ignora_clases_de_escritorio_y_barra_de_tareas() {
+        assert!(is_ignored_shell_class("Progman"));
+        assert!(is_ignored_shell_class("WorkerW"));
+        assert!(is_ignored_shell_class("Shell_TrayWnd"));
+        assert!(is_ignored_shell_class("Shell_SecondaryTrayWnd"));
+        assert!(is_ignored_shell_class("PrismaDesktopWallpaperHost"));
+        assert!(!is_ignored_shell_class("UnityWndClass"));
+        assert!(!is_ignored_shell_class("Chrome_WidgetWin_1"));
     }
 }

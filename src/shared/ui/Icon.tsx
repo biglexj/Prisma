@@ -69,6 +69,8 @@ export type IconName =
   | "palette"
   | "download"
   | "info"
+  | "bug"
+  | "shield"
   | "coffee"
   | "github"
   | "synapse"
@@ -150,6 +152,8 @@ const paths: Record<IconName, ReactNode> = {
   server: <><rect x="2" y="2" width="20" height="8" rx="2" ry="2" /><rect x="2" y="14" width="20" height="8" rx="2" ry="2" /><line x1="6" y1="6" x2="6.01" y2="6" /><line x1="6" y1="18" x2="6.01" y2="18" /></>,
   globe: <><circle cx="12" cy="12" r="10" /><line x1="2" y1="12" x2="22" y2="12" /><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z" /></>,
   code: <><polyline points="16 18 22 12 16 6" /><polyline points="8 6 2 12 8 18" /></>,
+  bug: <path d="M9 3l1 3m5-3-1 3M6 13H2m20 0h-4M6 9 3 7m15 2 3-2M6 17l-3 3m15-3 3 3M12 8v12m-6-9a6 6 0 0 1 12 0v4a6 6 0 0 1-12 0Z" />,
+  shield: <path d="M12 22s8-4 8-11V5l-8-3-8 3v6c0 7 8 11 8 11Zm-4-10 3 3 5-6" />,
   "arrow-left": <path d="M19 12H5m0 0 7 7m-7-7 7-7" />,
   "arrow-right": <path d="M5 12h14m0 0-7-7m7 7-7 7" />,
   "chevron-down": <path d="m6 9 6 6 6-6" />,

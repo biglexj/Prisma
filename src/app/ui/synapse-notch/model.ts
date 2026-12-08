@@ -1,6 +1,7 @@
 export const SYSTEM_DROP_EVENT = "prisma:system-drop";
 export const VAULT_SEND_EVENT = "prisma:vault-send";
 export const VAULT_OPEN_EVENT = "prisma:vault-open";
+export const VAULT_HIDE_EVENT = "prisma:vault-hide";
 export const VAULT_CHANGED_EVENT = "prisma:vault-changed";
 export const SLOT_COUNT = 5;
 

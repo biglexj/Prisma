@@ -7,6 +7,20 @@
 
 ---
 
+## Sombras y luces de apoyo — contrato vigente
+
+Aplicar la [base compartida de sombras y luces de apoyo](../../../Docs/global/design/support-effects.md). Este contrato complementa los modelos históricos de portabilidad de este documento; la implementación vigente está en `src/shared/ui/`.
+
+- La banda interactiva de la barra tiene 28 px de altura. Aparece al pasar el cursor o arrastrar, con la línea en el centro y transparencia total en ambos bordes.
+- Perfil vertical, expresado como posición → opacidad: **0 → 0 %, 15 → 4 %, 35 → 14 %, 50 → 20 %, 65 → 14 %, 85 → 4 %, 100 → 0 %**. La intensidad varía por tramos y es simétrica.
+- Neutralizar el resaltado nativo del toque para evitar un bloque sobre este degradado. El foco de teclado conserva su indicador independiente.
+- El máximo del 20 % corresponde al sombreado de acompañamiento de la barra, no a todas las luces. Sable Láser conserva una hoja roja y un núcleo blanco; su halo rojo usa la misma caída relativa, con un máximo pulsante de 78–90 % y bordes transparentes para mantener su carácter luminoso.
+- Las tarjetas del catálogo usan miniaturas estáticas. La demostración superior es la vista real animada e interactiva del estilo elegido; el control de pausa actúa sobre esa demostración.
+- La miniatura del Sable Láser mantiene la misma curva de caída relativa, con un halo de referencia del 80 %, hoja roja y núcleo blanco. El halo y la hoja usan extremos rectos, sin la curvatura lateral de una cápsula, tanto en la miniatura como en el renderizador real.
+- El efecto real de Fuego Cinético conserva sus partículas y su trazado. Su miniatura ya no superpone dos rectángulos de colores que produzcan dos rayas diferentes al efecto real.
+
+---
+
 ## 📐 1. Arquitectura de Renderizado y Bucle de Tiempo
 
 ### 1.1 Variables de Estado del Motor Físico (`RenderState`)

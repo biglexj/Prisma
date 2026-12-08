@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import { VAULT_CHANGED_EVENT, VAULT_OPEN_EVENT, isVaultSelfDrop, actionAt, type DropAction, type ImportedItem, type ImportOptions, type VaultItem, type VaultDrag } from "./model";
+import { VAULT_CHANGED_EVENT, VAULT_HIDE_EVENT, VAULT_OPEN_EVENT, isVaultSelfDrop, actionAt, type DropAction, type ImportedItem, type ImportOptions, type VaultItem, type VaultDrag } from "./model";
 import { isOwnNativeFileDrop } from "../../../shared/useNativeFileDrag";
 
 /** Alto de la franja que siempre se ve (la línea de color). */
@@ -140,7 +140,16 @@ export function useNotch() {
       if (openRef.current) hide();
       else { show(); holdUntil.current = Date.now() + 30000; }
     });
-    return () => { stopped = true; clearTimeout(timer); void changed.then((fn) => fn()); void opened.then((fn) => fn()); };
+    const hidden = listen(VAULT_HIDE_EVENT, () => {
+      clearTimeout(closeTimer.current);
+      openRef.current = false;
+      draggingRef.current = false;
+      setDragging(false);
+      setOpen(false);
+      setRevealed(false);
+      setExpanded(false);
+    });
+    return () => { stopped = true; clearTimeout(timer); void changed.then((fn) => fn()); void opened.then((fn) => fn()); void hidden.then((fn) => fn()); };
   }, [show, hide]);
 
   const setDrag = useCallback((active: boolean) => {

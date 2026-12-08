@@ -57,9 +57,9 @@ interface AppSettingsProps {
 type SettingsTab = "general" | "libraries" | "folders" | "tools" | "progress" | "synapse" | "shortcuts" | "aurora";
 
 const THEMES: { mode: ThemeMode; label: string; desc: string; previewClass: string }[] = [
+  { mode: "system", label: "Sistema", desc: "Sigue al sistema", previewClass: "system-preview" },
   { mode: "light", label: "Claro", desc: "Luminoso", previewClass: "light-preview" },
   { mode: "dark", label: "Oscuro", desc: "Oscuro", previewClass: "dark-preview" },
-  { mode: "system", label: "Automático", desc: "Sistema", previewClass: "system-preview" },
 ];
 
 const SIDEBAR_DENSITY_OPTIONS: {
@@ -99,8 +99,8 @@ export function AppSettings({
 }: AppSettingsProps) {
   const [activeTab, setActiveTab] = useState<SettingsTab>("general");
   const backgroundOptions = getBackgroundVariants(resolvedTheme);
-  const lightPreview = getBackgroundVariants("light").find(option => option.id === lightBackgroundVariant)!.colorHex;
-  const darkPreview = getBackgroundVariants("dark").find(option => option.id === darkBackgroundVariant)!.colorHex;
+  const lightPreview = getBackgroundVariants("light").find(option => option.id === lightBackgroundVariant)?.colorHex ?? "#fafffd";
+  const darkPreview = getBackgroundVariants("dark").find(option => option.id === darkBackgroundVariant)?.colorHex ?? "#020908";
 
   useLayoutEffect(() => {
     const container = document.querySelector(".studio-content") as HTMLElement | null;
@@ -127,8 +127,10 @@ export function AppSettings({
     setAuroraLyricsEnabled,
     setAuroraWallpapersEnabled,
     systemDropZoneEnabled,
+    systemDropZoneHideInFullscreen,
     systemDropZoneFolder,
     setSystemDropZoneEnabled,
+    setSystemDropZoneHideInFullscreen,
     setSystemDropZoneFolder,
   } = useSystemSettings();
 
@@ -359,10 +361,10 @@ export function AppSettings({
                 {/* Apariencia */}
                 <div className="settings-card">
                   <h3>Apariencia</h3>
-                  <p>Estilo visual, colores de énfasis y adaptación de Prisma.</p>
+                  <p>Modo de color, tema de superficies y color de énfasis de Prisma.</p>
 
-                  {/* Modo Claro / Oscuro */}
-                  <h4 className="settings-subheading" style={{ margin: "4px 0 8px" }}>Modo de Interfaz</h4>
+                  {/* 1. Modo de color (Sistema / Claro / Oscuro) */}
+                  <h4 className="settings-subheading" style={{ margin: "4px 0 8px" }}>Modo de color</h4>
                   <div className="theme-options-grid">
                     {THEMES.map(({ mode, label, desc, previewClass }) => {
                       const previewStyle = {
@@ -389,7 +391,32 @@ export function AppSettings({
 
                   <div className="settings-section-divider" style={{ margin: "14px 0 10px" }} />
 
-                  {/* Colores de Énfasis */}
+                  {/* 2. Tema (Superficies y fondos unificados, con vista previa partida oscuro/claro) */}
+                  <h4 className="settings-subheading" style={{ margin: "4px 0 8px" }}>Tema · {resolvedTheme === "dark" ? "Oscuro" : "Claro"}</h4>
+                  <div className="theme-options-grid">
+                    {backgroundOptions.map(({ id, label, desc, darkHex, lightHex }) => (
+                      <button
+                        key={id}
+                        className={`theme-card${backgroundVariant === id ? " is-selected" : ""}`}
+                        onClick={() => onBackgroundVariantChange?.(id)}
+                        aria-pressed={backgroundVariant === id}
+                        title={`${label} · ${desc}`}
+                        type="button"
+                      >
+                        <div
+                          className="theme-preview"
+                          style={{
+                            background: `linear-gradient(135deg, ${darkHex} 50%, ${lightHex} 50%)`,
+                          }}
+                        />
+                        <strong>{label}</strong>
+                      </button>
+                    ))}
+                  </div>
+
+                  <div className="settings-section-divider" style={{ margin: "14px 0 10px" }} />
+
+                  {/* 3. Colores de Énfasis */}
                   <h4 className="settings-subheading" style={{ margin: "4px 0 8px" }}>Color de Énfasis Principal</h4>
                   <div className="accent-options-grid">
                     {ACCENT_COLORS.map(({ id, label, colorHex }) => (
@@ -409,7 +436,7 @@ export function AppSettings({
                   </div>
 
                   {/* Tema reactivo a la música */}
-                  <div className="settings-option-row" style={{ marginTop: "10px" }}>
+                  <div className="settings-option-row" style={{ marginTop: "14px" }}>
                     <div className="settings-option-info">
                       <div className="settings-option-title-row">
                         <strong>Tema reactivo a la música</strong>
@@ -433,28 +460,6 @@ export function AppSettings({
                       />
                       <span className="toggle-slider" />
                     </label>
-                  </div>
-
-                  <div className="settings-section-divider" style={{ margin: "14px 0 10px" }} />
-
-                  {/* Variantes de Fondo */}
-                  <h4 className="settings-subheading" style={{ margin: "4px 0 8px" }}>Variante de Fondo · {resolvedTheme === "dark" ? "Oscuro" : "Claro"}</h4>
-                  <div className="bg-variant-options-grid">
-                    {backgroundOptions.map(({ id, label, desc, colorHex }) => (
-                      <button
-                        key={id}
-                        className={`bg-variant-card${backgroundVariant === id ? " is-selected" : ""}`}
-                        style={{ backgroundColor: colorHex, color: resolvedTheme === "dark" ? "#fafafa" : "#202020" }}
-                        onClick={() => onBackgroundVariantChange?.(id)}
-                        aria-pressed={backgroundVariant === id}
-                        type="button"
-                        title={`${label} · ${desc}`}
-                      >
-                        <div className="bg-variant-info">
-                          <strong>{label}</strong>
-                        </div>
-                      </button>
-                    ))}
                   </div>
 
                 </div>
@@ -638,14 +643,33 @@ export function AppSettings({
                       </label>
                     </div>
 
-                    <div className="system-toggle-item">
-                      <div className="system-toggle-info">
-                        <strong>Visible en la pantalla</strong>
-                        <p>
-                          {systemDropZoneEnabled
-                            ? "Tus archivos, siempre a un arrastre de distancia."
-                            : "Los archivos arrastrados se guardan en las bibliotecas según la vista activa."}
-                        </p>
+                    <div className="system-toggles-list">
+                      <div className="system-toggle-item">
+                        <div className="system-toggle-info">
+                          <strong>Visible en la pantalla</strong>
+                          <p>
+                            {systemDropZoneEnabled
+                              ? "Tus archivos, siempre a un arrastre de distancia."
+                              : "Los archivos arrastrados se guardan en las bibliotecas según la vista activa."}
+                          </p>
+                        </div>
+                      </div>
+
+                      <div className={`system-toggle-item${!systemDropZoneEnabled ? " is-disabled" : ""}`}>
+                        <div className="system-toggle-info">
+                          <strong>Ocultar en pantalla completa</strong>
+                          <p>Se oculta automáticamente durante juegos o apps a pantalla completa.</p>
+                        </div>
+                        <label className="toggle-switch">
+                          <input
+                            type="checkbox"
+                            checked={systemDropZoneHideInFullscreen}
+                            disabled={!systemDropZoneEnabled}
+                            onChange={(e) => setSystemDropZoneHideInFullscreen(e.target.checked)}
+                            aria-label="Ocultar la barra superior Synapse en pantalla completa"
+                          />
+                          <span className="toggle-slider" />
+                        </label>
                       </div>
                     </div>
                   </div>

@@ -34,6 +34,17 @@ pub struct ScreenSnapshot {
 }
 
 impl ScreenSnapshot {
+    /// Comprime el fondo para transferir el fotograma del escritorio al WebView.
+    pub(super) fn encode_preview(&self) -> image::ImageResult<Vec<u8>> {
+        use image::codecs::png::{CompressionType, FilterType, PngEncoder};
+        use image::ImageEncoder;
+
+        let mut bytes = Vec::new();
+        PngEncoder::new_with_quality(&mut bytes, CompressionType::Fast, FilterType::NoFilter)
+            .write_image(&self.rgba, self.width, self.height, image::ExtendedColorType::Rgba8)?;
+        Ok(bytes)
+    }
+
     pub fn crop(&self, crop_x: i32, crop_y: i32, crop_w: u32, crop_h: u32) -> Result<image::RgbaImage, String> {
         let rel_x = (crop_x - self.x).max(0) as u32;
         let rel_y = (crop_y - self.y).max(0) as u32;

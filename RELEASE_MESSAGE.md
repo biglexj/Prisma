@@ -1,11 +1,10 @@
-# ⚡ Prisma 2.0.2
+# ⚡ Prisma 2.0.4
 
-Esta actualización profundiza la integración de letras federadas con autoría e historial por identidad, introduce la sección Ecosistema Online con inicio de sesión unificado de Biglex J, filtros avanzados en el catálogo de Wallpapers y refinamientos ergonómicos en la interfaz.
+Esta actualización refina los controles de vista previa y la presentación de la interfaz.
 
-- 🎵 **Aportes de letras con autoría e historial**: trazabilidad de contribuciones, recibos locales e historial por cuenta, publicación automática de letras y sincronizaciones coincidentes, y distinción clara entre nueva letra y vinculación a obra existente.
-- 👤 **Ecosistema Online unificado**: nueva distribución en Configuración que organiza tu cuenta Biglex J y los interruptores independientes de Letras y Wallpapers, con autenticación PKCE fluida, retorno automático de navegador (`native-return`) y confirmación segura al cerrar sesión.
-- 🖼️ **Catálogo de Wallpapers con filtros combinables**: explora fondos con filtros de formato y visibilidad (General, Premium, +18 y Mostrar todo) respaldados por consultas nativas seguras y permisos de cuenta.
-- 🎨 **Ergonomía y Material 3 Expressive**: interruptores con área de pulsación redondeada sin recuadros nativos y reubicación ergonómica de la barra de progreso en ajustes.
+- **Controles de vídeo más suaves**: el fondo de la barra de progreso se desvanece gradualmente en Quick Look y en el reproductor completo.
+- **Tooltips adaptados al tema**: fondo translúcido con desenfoque, borde sutil y colores que siguen los modos claro y oscuro. Las etiquetas se actualizan con la acción y evitan repetir el texto visible de la barra lateral.
+- **Maximizar a la vista**: Quick Look mantiene un botón visible en la parte superior para maximizar y restaurar la ventana.
 
 ## Actualización desde el instalador anterior
 
@@ -13,7 +12,7 @@ Si migras desde una edición de Prisma que usaba el instalador heredado (NSIS), 
 
 ## 📦 Windows x64
 
-[Descargar Instalador (Windows x64)](https://github.com/biglexj/Prisma/releases/download/v2.0.2/Prisma_2.0.2-setup.exe)
+[Descargar Instalador (Windows x64)](https://github.com/biglexj/Prisma/releases/download/v2.0.4/Prisma_2.0.4-setup.exe)
 
 ## 💖 Apoya el desarrollo
 

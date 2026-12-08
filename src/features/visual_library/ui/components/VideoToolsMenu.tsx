@@ -75,7 +75,6 @@ export function VideoToolsMenu({
       <button
         className={`video-top-btn viewer-tools-trigger-btn ${isOpen ? "is-active" : ""}`}
         onClick={toggleMenu}
-        title="Herramientas y opciones de vídeo"
         aria-haspopup="true"
         aria-expanded={isOpen}
       >

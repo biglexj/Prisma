@@ -25,7 +25,7 @@ export default defineConfig({
     strictPort: true,
     watch: {
       // Artefactos y temporales de Inno pueden estar bloqueados durante el empaquetado.
-      ignored: ["**/src-tauri/**", "**/release/**", "**/temp/**", "**/test/**", "**/scratch/**"],
+      ignored: ["**/src-tauri/**", "**/release/**", "**/temp/**", "**/scratch/**"],
     },
   },
   resolve: {

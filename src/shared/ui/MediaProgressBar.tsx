@@ -40,6 +40,7 @@ export function MediaProgressBar({
 
   const [isDragging, setIsDragging] = useState(false);
   const [dragProgress, setDragProgress] = useState(0);
+  const [pointerFocus, setPointerFocus] = useState(false);
 
   const safeDuration = Math.max(duration || 0, 0.001);
   const actualProgress = Math.min(Math.max((position || 0) / safeDuration, 0), 1);
@@ -218,6 +219,7 @@ export function MediaProgressBar({
 
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if (disabled || duration <= 0) return;
+    setPointerFocus(true);
     try {
       e.currentTarget.setPointerCapture(e.pointerId);
     } catch {
@@ -257,6 +259,7 @@ export function MediaProgressBar({
   };
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    setPointerFocus(false);
     if (disabled || duration <= 0) return;
     const step = 5; // 5 segundos de salto
     if (e.key === "ArrowLeft" || e.key === "ArrowDown") {
@@ -286,6 +289,7 @@ export function MediaProgressBar({
       aria-valuemax={Math.round(duration)}
       aria-valuenow={Math.round(isDragging ? dragProgress * duration : position)}
       aria-disabled={disabled}
+      data-pointer-focus={pointerFocus ? "true" : undefined}
       className={`media-progress-bar-root is-${effectiveMode} ${
         isDragging ? "is-dragging" : ""
       } ${disabled ? "is-disabled" : ""} ${readOnly ? "is-readonly" : ""} ${className}`}
@@ -295,6 +299,7 @@ export function MediaProgressBar({
       onPointerCancel={readOnly ? undefined : handlePointerUp}
       onPointerEnter={readOnly ? undefined : handlePointerEnter}
       onKeyDown={readOnly ? undefined : handleKeyDown}
+      onBlur={() => setPointerFocus(false)}
     >
       {effectiveMode === "classic" ? (
         <div className="media-progress-classic-track">

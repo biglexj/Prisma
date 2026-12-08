@@ -116,6 +116,50 @@
   }
 }
 
+/* Aurora: base compartida del ecosistema (Ely turquesa #00C9B9). */
+:root[data-bg="aurora"]:not(.dark) {
+  color: #000000;
+  background: #fafffd;
+  --surface: #fafffd;
+  --surface-dim: #deeee7;
+  --surface-container-lowest: #ffffff;
+  --surface-container-low: #f6fbf9;
+  --surface-container: #eaf6f1;
+  --surface-container-high: #e2ebe7;
+  --surface-container-highest: #d4efe8;
+  --surface-bright: #ffffff;
+  --on-surface: #000000;
+  --on-surface-variant: #51665e;
+  --outline: #69877e;
+  --outline-variant: #c3dad3;
+  --sidebar-bg: rgb(246 251 249 / 90%);
+  --header-bg: rgb(250 255 253 / 86%);
+  --active-pressed: #deeee7;
+  --transport-hover: #d4efe8;
+  --preview-actions-pressed: #deeee7;
+}
+:root[data-bg="aurora"].dark {
+  color: #ffffff;
+  background: #020908;
+  --surface: #020908;
+  --surface-dim: #010504;
+  --surface-container-lowest: #040e0c;
+  --surface-container-low: #071512;
+  --surface-container: #0b1d18;
+  --surface-container-high: #10211c;
+  --surface-container-highest: #142923;
+  --surface-bright: #142923;
+  --on-surface: #ffffff;
+  --on-surface-variant: #93aaa3;
+  --outline: #5a8377;
+  --outline-variant: #28453e;
+  --sidebar-bg: rgb(7 21 18 / 92%);
+  --header-bg: rgb(2 9 8 / 88%);
+  --active-pressed: #091713;
+  --transport-hover: #12352d;
+  --preview-actions-pressed: #10211c;
+}
+
 /* Prisma Clásico: paleta original cálida, independiente del énfasis. */
 :root[data-bg="classic"]:not(.dark) {
   color: #22191b;
@@ -160,7 +204,11 @@
   --preview-actions-pressed: #2d2023;
 }
 
-/* ── Variante de Fondo: Gris Neutro (Oscuro Clásico) ─────────── */
+/* ── Variante de Fondo: Gris Neutro (Limpio sin matiz) ─────────── */
+:root[data-bg="neutral"] {
+  --canvas-gradient: none;
+}
+
 .dark[data-bg="neutral"],
 :root[data-bg="neutral"].dark {
   color: #ececef;
@@ -459,6 +507,28 @@
   --transport-play-hover: #06b6d4;
 }
 
+/* 7. Neutro (Limpio monocromo, sin matiz verde ni violeta) */
+:root[data-accent="neutral"] {
+  --primary: #1f1f23;
+  --on-primary: #ffffff;
+  --primary-container: #e4e4e7;
+  --on-primary-container: #18181b;
+  --secondary-container: #ececef;
+  --shell-gradient: none;
+  --transport-play-hover: #323238;
+}
+
+.dark[data-accent="neutral"],
+[data-theme="dark"][data-accent="neutral"] {
+  --primary: #f4f4f5;
+  --on-primary: #18181b;
+  --primary-container: #2e2e34;
+  --on-primary-container: #f4f4f5;
+  --secondary-container: #27272c;
+  --shell-gradient: none;
+  --transport-play-hover: #ffffff;
+}
+
 /* Soporte para modo sistema en data-accent */
 @media (prefers-color-scheme: dark) {
   :root[data-theme="system"][data-accent="turquoise"] {
@@ -514,6 +584,15 @@
     --secondary-container: #083344;
     --shell-gradient: radial-gradient(circle at 100% 0%, rgb(21 94 117 / 22%), transparent 32rem);
     --transport-play-hover: #06b6d4;
+  }
+  :root[data-theme="system"][data-accent="neutral"] {
+    --primary: #f4f4f5;
+    --on-primary: #18181b;
+    --primary-container: #2e2e34;
+    --on-primary-container: #f4f4f5;
+    --secondary-container: #27272c;
+    --shell-gradient: none;
+    --transport-play-hover: #ffffff;
   }
 }
 

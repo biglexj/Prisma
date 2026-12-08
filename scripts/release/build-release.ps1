@@ -24,7 +24,12 @@ if ($package.version -ne $Version -or $tauri.version -ne $Version -or $cargoVers
 if ($ReleaseNotes) { throw 'Use RELEASE_MESSAGE.md as the canonical public message.' }
 $notesPath = Join-Path $root 'RELEASE_MESSAGE.md'
 $notes = [IO.File]::ReadAllText($notesPath, [Text.Encoding]::UTF8)
-if (-not $notes.Contains("Prisma $Version") -or $notes -match '(?i)(?<![a-z])[a-z]:[\\/]') { throw 'Invalid public release message.' }
+if (-not $notes.Contains("Prisma $Version")) {
+    throw "RELEASE_MESSAGE.md no coincide con la version $Version. Actualiza las notas publicas antes de generar el instalador."
+}
+if ($notes -match '(?i)(?<![a-z])[a-z]:[\\/]') {
+    throw 'RELEASE_MESSAGE.md contiene una ruta local de Windows. Elimina las rutas locales de las notas publicas.'
+}
 $tag = "v$Version"
 $installer = Join-Path $root "release/Prisma_$($Version)-setup.exe"
 $assetName = Split-Path $installer -Leaf

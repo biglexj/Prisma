@@ -8,7 +8,6 @@ src-tauri/vendor/libmpv/
 
 # Archivos temporales de agentes y construcciones
 /temp/
-/test/
 /scratch/
 /releases/
 /release/

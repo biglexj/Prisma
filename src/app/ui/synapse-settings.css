@@ -118,3 +118,11 @@
   gap: 10px;
   flex-wrap: wrap;
 }
+
+.synapse-column-stack .system-toggle-item.is-disabled {
+  opacity: 0.55;
+}
+
+.synapse-column-stack .toggle-switch input:disabled + .toggle-slider {
+  cursor: not-allowed;
+}

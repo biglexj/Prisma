@@ -1036,7 +1036,7 @@
 /* ── Toast de Barajado / Notificaciones ── */
 .video-toast-indicator {
   position: absolute;
-  top: 72px;
+  top: 84px;
   left: 50%;
   transform: translateX(-50%);
   z-index: 40;
@@ -1055,6 +1055,11 @@
   align-items: center;
   gap: 8px;
   animation: toastFade 2.2s ease forwards;
+  transition: top 200ms ease;
+}
+
+.video-player-screen.controls-hidden .video-toast-indicator {
+  top: 24px;
 }
 
 @keyframes toastFade {

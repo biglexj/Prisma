@@ -190,10 +190,11 @@ impl QuickLookPayload {
 
         let duration_seconds = duration_seconds.or(playlist_duration);
 
-        let text_content = if media_type == QuickLookMediaType::Text
+        let text_content = if media_type == QuickLookMediaType::Html {
+            super::html_document::read_html_document(path)
+        } else if media_type == QuickLookMediaType::Text
             || media_type == QuickLookMediaType::Markdown
             || media_type == QuickLookMediaType::Lyrics
-            || media_type == QuickLookMediaType::Html
         {
             read_text_preview(path)
         } else {

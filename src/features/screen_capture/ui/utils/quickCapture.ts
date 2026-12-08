@@ -48,10 +48,10 @@ export const RECT_MIN_SIZE = 10;
  */
 export function lassoSelection(points: AnnotationPoint[]): QuickSelection | null {
   if (points.length < LASSO_MIN_POINTS) return null;
-  const minX = Math.min(...points.map((p) => p.x));
-  const maxX = Math.max(...points.map((p) => p.x));
-  const minY = Math.min(...points.map((p) => p.y));
-  const maxY = Math.max(...points.map((p) => p.y));
+  const minX = Math.round(Math.min(...points.map((p) => p.x)));
+  const maxX = Math.round(Math.max(...points.map((p) => p.x)));
+  const minY = Math.round(Math.min(...points.map((p) => p.y)));
+  const maxY = Math.round(Math.max(...points.map((p) => p.y)));
   const width = maxX - minX;
   const height = maxY - minY;
   if (width < LASSO_MIN_SIZE || height < LASSO_MIN_SIZE) return null;
