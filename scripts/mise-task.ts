@@ -33,7 +33,7 @@ const help = `Prisma: mise <dev|build|check|test|release|publish> [opciones]
   dev      Ejecutar en modo desarrollo (Tauri v2 + Vite).
   build    Compilar frontend y binario de escritorio sin generar instalador.
   check    Verificar tipos TypeScript (tsc) y compilar el backend Rust (cargo check).
-  test     Ejecutar pruebas unitarias (bun test).
+  test     Ejecutar pruebas unitarias en tests/.
   release  Generar instalador Inno Setup y artefactos locales en release/.
   publish  [github|all] Publicar en GitHub y sincronizar ficha en Aurora.
   --plan   Mostrar los comandos o el plan sin ejecutar acciones ni escribir.
@@ -195,7 +195,7 @@ export async function main(args = Bun.argv.slice(2)): Promise<number> {
     }
 
     if (action === "test") {
-        const cmd = ["bun", "test"];
+        const cmd = ["bun", "test", "./tests"];
         console.log(`test ${appName}\nDirectorio: ${root}\nComando: ${cmd.join(" ")}`);
         if (isPlan) return 0;
         const child = Bun.spawn(cmd, { cwd: root, stdin: "inherit", stdout: "inherit", stderr: "inherit" });

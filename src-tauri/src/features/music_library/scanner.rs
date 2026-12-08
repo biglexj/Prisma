@@ -5,7 +5,7 @@ use std::{
 };
 
 use crate::features::folder_session::{
-    classify_path, clean_path, compare_naturally, is_ignored_directory_name, is_path_excluded,
+    ExcludedFolders, classify_path, clean_path, compare_naturally, is_ignored_directory_name,
     MediaFamily,
 };
 
@@ -16,6 +16,21 @@ use super::{MusicFolderScan, MusicFolderSource, MusicLibraryItem};
 pub fn scan_music_folder(
     root: &Path,
     excluded_paths: &[String],
+) -> Result<MusicFolderScan, String> {
+    scan_folder(root, excluded_paths, true)
+}
+
+pub fn scan_music_folder_source(
+    root: &Path,
+    excluded_paths: &[String],
+) -> Result<MusicFolderSource, String> {
+    scan_folder(root, excluded_paths, false).map(|scan| scan.source)
+}
+
+fn scan_folder(
+    root: &Path,
+    excluded_paths: &[String],
+    collect_items: bool,
 ) -> Result<MusicFolderScan, String> {
     let canonical_root = root
         .canonicalize()
@@ -32,8 +47,10 @@ pub fn scan_music_folder(
         .filter(|name| !name.is_empty())
         .unwrap_or(&source_path)
         .to_owned();
+    let excluded_folders = ExcludedFolders::new(excluded_paths);
     let mut pending = vec![canonical_root.clone()];
     let mut items = Vec::new();
+    let mut non_excluded_count = 0;
 
     while let Some(directory) = pending.pop() {
         let entries = match fs::read_dir(&directory) {
@@ -42,6 +59,7 @@ pub fn scan_music_folder(
             Err(error) => return Err(format!("No se pudo leer la carpeta de música: {error}")),
         };
 
+        let is_excluded = excluded_folders.contains(&directory);
         for entry in entries.flatten() {
             let path = entry.path();
 
@@ -64,7 +82,10 @@ pub fn scan_music_folder(
                 continue;
             }
 
-            let is_excluded = is_path_excluded(&path, excluded_paths);
+            non_excluded_count += usize::from(!is_excluded);
+            if !collect_items {
+                continue;
+            }
 
             let metadata = entry.metadata().ok();
             let modified_at_millis = metadata
@@ -92,7 +113,11 @@ pub fn scan_music_folder(
 
             if let Ok(probe) = lofty::probe::Probe::open(&path) {
                 if let Ok(tagged_file) = probe
-                    .options(lofty::config::ParseOptions::new().read_properties(false))
+                    .options(
+                        lofty::config::ParseOptions::new()
+                            .read_properties(false)
+                            .read_cover_art(false),
+                    )
                     .read()
                 {
                     if let Some(tag) = tagged_file
@@ -154,8 +179,6 @@ pub fn scan_music_folder(
             .then_with(|| compare_naturally(&left.path, &right.path))
     });
 
-    let non_excluded_count = items.iter().filter(|it| !it.is_excluded).count();
-
     Ok(MusicFolderScan {
         source: MusicFolderSource {
             path: source_path,
@@ -174,7 +197,7 @@ mod tests {
         time::{SystemTime, UNIX_EPOCH},
     };
 
-    use super::scan_music_folder;
+    use super::{scan_music_folder, scan_music_folder_source};
 
     #[test]
     fn scans_audio_recursively_and_ignores_other_media() {
@@ -195,8 +218,12 @@ mod tests {
         assert_eq!(scan.items.len(), 2);
         assert!(scan.items.iter().all(|item| !item.title_from_metadata));
 
-        let excluded_scan =
-            scan_music_folder(&root, &[album.to_string_lossy().into_owned()]).unwrap();
+        let excluded_paths = [album.to_string_lossy().into_owned()];
+        let excluded_scan = scan_music_folder(&root, &excluded_paths).unwrap();
+        assert_eq!(
+            scan_music_folder_source(&root, &excluded_paths).unwrap(),
+            excluded_scan.source
+        );
         assert_eq!(excluded_scan.source.track_count, 1);
         assert_eq!(excluded_scan.items.len(), 2);
         assert_eq!(

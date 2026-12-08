@@ -5,7 +5,7 @@ use std::{
 };
 
 use crate::features::folder_session::{
-    classify_path, clean_path, compare_naturally, is_ignored_directory_name, is_path_excluded,
+    ExcludedFolders, classify_path, clean_path, compare_naturally, is_ignored_directory_name,
 };
 
 use super::{VisualFolderScan, VisualFolderSource, VisualLibraryItem, VisualMediaKind};
@@ -14,6 +14,23 @@ pub fn scan_visual_folder(
     root: &Path,
     kind: VisualMediaKind,
     excluded_paths: &[String],
+) -> Result<VisualFolderScan, String> {
+    scan_folder(root, kind, excluded_paths, true)
+}
+
+pub fn scan_visual_folder_source(
+    root: &Path,
+    kind: VisualMediaKind,
+    excluded_paths: &[String],
+) -> Result<VisualFolderSource, String> {
+    scan_folder(root, kind, excluded_paths, false).map(|scan| scan.source)
+}
+
+fn scan_folder(
+    root: &Path,
+    kind: VisualMediaKind,
+    excluded_paths: &[String],
+    collect_items: bool,
 ) -> Result<VisualFolderScan, String> {
     let canonical_root = root
         .canonicalize()
@@ -30,8 +47,10 @@ pub fn scan_visual_folder(
         .filter(|name| !name.is_empty())
         .unwrap_or(&source_path)
         .to_owned();
+    let excluded_folders = ExcludedFolders::new(excluded_paths);
     let mut pending = vec![canonical_root.clone()];
     let mut items = Vec::new();
+    let mut non_excluded_count = 0;
 
     while let Some(directory) = pending.pop() {
         let entries = match fs::read_dir(&directory) {
@@ -45,6 +64,7 @@ pub fn scan_visual_folder(
             }
         };
 
+        let is_excluded = excluded_folders.contains(&directory);
         for entry in entries.flatten() {
             let path = entry.path();
 
@@ -66,7 +86,10 @@ pub fn scan_visual_folder(
                 continue;
             }
 
-            let is_excluded = is_path_excluded(&path, excluded_paths);
+            non_excluded_count += usize::from(!is_excluded);
+            if !collect_items {
+                continue;
+            }
 
             let metadata = entry.metadata().ok();
             let modified_at_millis = metadata
@@ -118,8 +141,6 @@ pub fn scan_visual_folder(
             .then_with(|| compare_naturally(&left.path, &right.path))
     });
 
-    let non_excluded_count = items.iter().filter(|it| !it.is_excluded).count();
-
     Ok(VisualFolderScan {
         source: VisualFolderSource {
             path: source_path,
@@ -139,7 +160,7 @@ mod tests {
         time::{SystemTime, UNIX_EPOCH},
     };
 
-    use super::{VisualMediaKind, scan_visual_folder};
+    use super::{VisualMediaKind, scan_visual_folder, scan_visual_folder_source};
 
     #[test]
     fn separates_images_and_videos_recursively() {
@@ -163,7 +184,13 @@ mod tests {
         assert_eq!(videos.source.item_count, 1);
         assert!(videos.items[0].path.ends_with("clip.mp4"));
 
-        let excluded_images = scan_visual_folder(&root, VisualMediaKind::Image, &[nested.to_string_lossy().into_owned()]).unwrap();
+        let excluded_paths = [nested.to_string_lossy().into_owned()];
+        let excluded_images =
+            scan_visual_folder(&root, VisualMediaKind::Image, &excluded_paths).unwrap();
+        assert_eq!(
+            scan_visual_folder_source(&root, VisualMediaKind::Image, &excluded_paths).unwrap(),
+            excluded_images.source
+        );
         assert_eq!(excluded_images.source.item_count, 1);
         assert_eq!(excluded_images.items.len(), 4);
         assert_eq!(excluded_images.items.iter().filter(|it| !it.is_excluded).count(), 1);

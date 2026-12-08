@@ -36,32 +36,41 @@ pub fn is_ignored_directory_name(name: &str) -> bool {
     IGNORED_NAMES.iter().any(|&ign| ign.eq_ignore_ascii_case(name))
 }
 
-pub fn is_path_excluded(path: &Path, excluded_paths: &[String]) -> bool {
-    if excluded_paths.is_empty() {
-        return false;
+pub struct ExcludedFolders(Vec<String>);
+
+impl ExcludedFolders {
+    pub fn new(paths: &[String]) -> Self {
+        Self(
+            paths
+                .iter()
+                .map(|path| {
+                    let normalized = normalize_exclusion_path(Path::new(path));
+                    format!("{}\\", normalized.trim_end_matches('\\'))
+                })
+                .collect(),
+        )
     }
-    let canonical_target = path.canonicalize().ok().unwrap_or_else(|| path.to_path_buf());
-    let target_str = canonical_target.to_string_lossy();
-    let norm_target = target_str
+
+    pub fn contains(&self, path: &Path) -> bool {
+        if self.0.is_empty() {
+            return false;
+        }
+        let target = normalize_exclusion_path(path);
+        self.0.iter().any(|prefix| {
+            target.starts_with(prefix) || target == prefix.trim_end_matches('\\')
+        })
+    }
+}
+
+fn normalize_exclusion_path(path: &Path) -> String {
+    let canonical = path.canonicalize().ok();
+    canonical
+        .as_deref()
+        .unwrap_or(path)
+        .to_string_lossy()
         .trim_start_matches(r"\\?\")
         .replace('/', "\\")
-        .to_lowercase();
-
-    for excluded in excluded_paths {
-        let ex_path = Path::new(excluded);
-        let canonical_ex = ex_path.canonicalize().ok().unwrap_or_else(|| ex_path.to_path_buf());
-        let ex_str = canonical_ex.to_string_lossy();
-        let norm_ex = ex_str
-            .trim_start_matches(r"\\?\")
-            .replace('/', "\\")
-            .to_lowercase();
-
-        let prefix_with_slash = format!("{}\\", norm_ex.trim_end_matches('\\'));
-        if norm_target == norm_ex || norm_target.starts_with(&prefix_with_slash) {
-            return true;
-        }
-    }
-    false
+        .to_lowercase()
 }
 
 use serde::Serialize;

@@ -7,8 +7,8 @@ use crate::{
     features::{
         folder_session::classify_path,
         visual_library::{
-            VisualFolderScan, VisualFolderSource, VisualLibraryItem, VisualMediaKind,
-            scan_visual_folder,
+            VisualFolderSource, VisualLibraryItem, VisualMediaKind,
+            scan_visual_folder, scan_visual_folder_source,
         },
     },
     infrastructure::media_preview::{
@@ -40,8 +40,8 @@ pub async fn visual_library_add_folder(
 ) -> Result<VisualFolderSource, String> {
     let owned_state = state.inner().clone();
     let excluded_paths = owned_state.excluded_paths(kind)?;
-    let scan = scan_in_background(path, kind, excluded_paths).await?;
-    owned_state.upsert(scan.source)
+    let source = scan_source_in_background(path, kind, excluded_paths).await?;
+    owned_state.upsert(source)
 }
 
 #[tauri::command]
@@ -51,8 +51,8 @@ pub async fn visual_library_add_excluded_folder(
     state: State<'_, VisualLibraryState>,
 ) -> Result<VisualFolderSource, String> {
     let owned_state = state.inner().clone();
-    let scan = scan_in_background(path, kind, vec![]).await?;
-    owned_state.upsert_excluded(scan.source)
+    let source = scan_source_in_background(path, kind, vec![]).await?;
+    owned_state.upsert_excluded(source)
 }
 
 #[tauri::command]
@@ -63,8 +63,8 @@ pub async fn visual_library_rescan_folder(
 ) -> Result<VisualFolderSource, String> {
     let owned_state = state.inner().clone();
     let excluded_paths = owned_state.excluded_paths(kind)?;
-    let scan = scan_in_background(path, kind, excluded_paths).await?;
-    owned_state.upsert(scan.source)
+    let source = scan_source_in_background(path, kind, excluded_paths).await?;
+    owned_state.upsert(source)
 }
 
 #[tauri::command]
@@ -153,14 +153,16 @@ pub async fn visual_library_image_render(path: String) -> Result<String, String>
     .map_err(|error| format!("Error en tarea de decodificación: {error}"))?
 }
 
-async fn scan_in_background(
+async fn scan_source_in_background(
     path: String,
     kind: VisualMediaKind,
     excluded_paths: Vec<String>,
-) -> Result<VisualFolderScan, String> {
-    tauri::async_runtime::spawn_blocking(move || scan_visual_folder(Path::new(&path), kind, &excluded_paths))
-        .await
-        .map_err(|error| format!("No se pudo completar el escaneo visual: {error}"))?
+) -> Result<VisualFolderSource, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        scan_visual_folder_source(Path::new(&path), kind, &excluded_paths)
+    })
+    .await
+    .map_err(|error| format!("No se pudo completar el escaneo visual: {error}"))?
 }
 
 #[tauri::command]

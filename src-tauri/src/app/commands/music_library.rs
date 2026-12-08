@@ -18,7 +18,9 @@ use crate::{
     app::state::MusicLibraryState,
     features::{
         folder_session::{classify_path, clean_path, clean_path_str, compare_naturally, MediaFamily},
-        music_library::{MusicFolderScan, MusicFolderSource, MusicLibraryItem, scan_music_folder},
+        music_library::{
+            MusicFolderSource, MusicLibraryItem, scan_music_folder, scan_music_folder_source,
+        },
     },
     infrastructure::artwork::load_music_artwork_data_url,
 };
@@ -44,8 +46,8 @@ pub async fn music_library_add_folder(
 ) -> Result<MusicFolderSource, String> {
     let owned_state = state.inner().clone();
     let excluded_paths = owned_state.excluded_paths()?;
-    let scan = scan_in_background(path, excluded_paths).await?;
-    owned_state.upsert(scan.source)
+    let source = scan_source_in_background(path, excluded_paths).await?;
+    owned_state.upsert(source)
 }
 
 #[tauri::command]
@@ -54,8 +56,8 @@ pub async fn music_library_add_excluded_folder(
     state: State<'_, MusicLibraryState>,
 ) -> Result<MusicFolderSource, String> {
     let owned_state = state.inner().clone();
-    let scan = scan_in_background(path, vec![]).await?;
-    owned_state.upsert_excluded(scan.source)
+    let source = scan_source_in_background(path, vec![]).await?;
+    owned_state.upsert_excluded(source)
 }
 
 #[tauri::command]
@@ -65,8 +67,8 @@ pub async fn music_library_rescan_folder(
 ) -> Result<MusicFolderSource, String> {
     let owned_state = state.inner().clone();
     let excluded_paths = owned_state.excluded_paths()?;
-    let scan = scan_in_background(path, excluded_paths).await?;
-    owned_state.upsert(scan.source)
+    let source = scan_source_in_background(path, excluded_paths).await?;
+    owned_state.upsert(source)
 }
 
 #[tauri::command]
@@ -188,13 +190,15 @@ pub async fn music_library_scan_duplicates(
     .map_err(|e| format!("Error en runtime al escanear duplicados de música: {e}"))?
 }
 
-async fn scan_in_background(
+async fn scan_source_in_background(
     path: String,
     excluded_paths: Vec<String>,
-) -> Result<MusicFolderScan, String> {
-    tauri::async_runtime::spawn_blocking(move || scan_music_folder(Path::new(&path), &excluded_paths))
-        .await
-        .map_err(|error| format!("No se pudo completar el escaneo de música: {error}"))?
+) -> Result<MusicFolderSource, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        scan_music_folder_source(Path::new(&path), &excluded_paths)
+    })
+    .await
+    .map_err(|error| format!("No se pudo completar el escaneo de música: {error}"))?
 }
 
 #[derive(Clone, Debug, serde::Serialize)]
