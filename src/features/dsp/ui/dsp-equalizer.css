@@ -4,10 +4,8 @@
   position: relative;
   display: flex;
   flex-direction: column;
-  height: 100%;
-  padding: 1.15rem 2rem 1rem;
+  min-width: 0;
   gap: 0.85rem;
-  overflow-y: auto;
   color: var(--on-surface);
   box-sizing: border-box;
   user-select: none;
@@ -15,6 +13,10 @@
 
 .dsp-equalizer-full-mode {
   width: 100%;
+  min-width: 0;
+  min-height: 100%;
+  padding: var(--page-top-space, clamp(14px, 2vw, 24px)) 0 0;
+  overflow: visible;
   flex: 1;
 }
 
@@ -678,7 +680,7 @@
 /* ── Main Workbench Grid (Alto Dinámico) ── */
 .dsp-workbench-grid {
   display: grid;
-  grid-template-columns: 390px 1fr;
+  grid-template-columns: minmax(300px, 390px) minmax(0, 1fr);
   gap: 1rem;
   width: 100%;
   flex: 1;
@@ -694,7 +696,13 @@
 
 @media (max-width: 1024px) {
   .dsp-workbench-grid {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@container preview-content (max-width: 960px) {
+  .dsp-workbench-grid {
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 
@@ -710,6 +718,7 @@
   justify-content: space-between;
   gap: 1rem;
   height: 100%;
+  min-width: 0;
   box-sizing: border-box;
 }
 
@@ -1047,7 +1056,7 @@
 /* ── 10 Band Vertical Sliders Row ── */
 .dsp-bands-knob-row {
   display: grid;
-  grid-template-columns: repeat(10, 1fr);
+  grid-template-columns: repeat(10, minmax(0, 1fr));
   gap: 8px;
   flex-shrink: 0;
 }
@@ -1057,6 +1066,7 @@
   flex-direction: column;
   align-items: center;
   gap: 8px;
+  min-width: 0;
   background: var(--surface-container-high);
   border: 1px solid var(--outline-variant);
   border-radius: 14px;
