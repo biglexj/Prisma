@@ -16,7 +16,7 @@ Esta actualización mejora la estabilidad de Fondos Vivos, amplía la integraci�
 
 ## Actualización desde el instalador anterior
 
-Si migras desde una edición de Prisma que usaba el instalador heredado (NSIS), desinstala dicha versión antes de instalar la nueva. [Consulta la guía de migración](https://github.com/biglexj/Prisma/blob/v2.0.0/packaging/windows/MIGRATION.md).
+Si usas una versión con el instalador heredado NSIS, desinstálala antes de instalar esta versión. [Consulta la guía de migración](https://github.com/biglexj/Prisma/blob/v2.0.3/packaging/windows/MIGRATION.md).
 
 ## 📦 Windows x64
 
