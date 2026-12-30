@@ -442,6 +442,7 @@ pub fn live_wallpaper_compositor_pointer(
     #[cfg(windows)]
     {
         use windows::Win32::{Foundation::POINT, UI::WindowsAndMessaging::GetCursorPos};
+        let _dpi = crate::features::wallpapers::window::PerMonitorDpiGuard::enter();
         let mut point = POINT::default();
         unsafe { GetCursorPos(&mut point).map_err(|e| e.to_string())?; }
         let screen = crate::features::wallpapers::window::ScreenGeometry::current();

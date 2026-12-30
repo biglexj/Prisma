@@ -1,10 +1,18 @@
 # ⚡ Prisma 2.0.4
 
-Esta actualización refina los controles de vista previa y la presentación de la interfaz.
+Esta actualización mejora la estabilidad de Fondos Vivos, amplía la integración de Quick Look y refina el control de audio, capturas y la bandeja Synapse.
 
-- **Controles de vídeo más suaves**: el fondo de la barra de progreso se desvanece gradualmente en Quick Look y en el reproductor completo.
-- **Tooltips adaptados al tema**: fondo translúcido con desenfoque, borde sutil y colores que siguen los modos claro y oscuro. Las etiquetas se actualizan con la acción y evitan repetir el texto visible de la barra lateral.
-- **Maximizar a la vista**: Quick Look mantiene un botón visible en la parte superior para maximizar y restaurar la ventana.
+---
+
+### Novedades destacadas
+
+- **Fondos Vivos más estables y precisos**: ajuste correcto de dimensiones y DPI al clonar o agregar monitores, espera real al desbloqueo de Windows antes de iniciar el fondo tras arrancar el equipo y corrección del interbloqueo que podía congelar la aplicación.
+- **Quick Look integrado con RustyFiles y navegación circular**: compatibilidad con RustyFiles mediante `state_api` y el pipe estándar `QuickLook.App.Pipe`, además de opción para activar o desactivar la navegación circular entre archivos.
+- **Bloqueo y selector de salida de audio**: nuevo selector rápido de salida con bloqueo por atajo local (`Ctrl + Mayús + B`) y global (`Ctrl + Mayús + Alt + B`), más conexión prioritaria por USB (con respaldo por Wi-Fi) para el audio al teléfono.
+- **Synapse, capturas y ajustes refinados**: órbita de destinos ampliada en la bandeja superior con accesos a Luna Fetch, Gallery-DL y Prisma Upscaler, menú contextual en el capturador de pantalla, densidad configurable de cuadrícula Bento y tooltips translúcidos adaptados al tema.
+- **Instalador actualizado**: diálogo de confirmación de salida corregido a su escala adecuada.
+
+---
 
 ## Actualización desde el instalador anterior
 

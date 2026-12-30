@@ -158,9 +158,11 @@ pub fn load_video_thumbnail_data_url(path: &Path) -> Option<String> {
 
         let result = if let Ok(factory) = factory_result {
             let size = SIZE { cx: 360, cy: 240 };
+            // Pedir solo miniatura real (nunca el icono de la app asociada) para
+            // que, si Windows no tiene extractor para el códec, entre el respaldo con FFmpeg.
             let hbitmap_result = factory
-                .GetImage(size, SIIGBF_BIGGERSIZEOK)
-                .or_else(|_| factory.GetImage(size, SIIGBF_RESIZETOFIT))
+                .GetImage(size, SIIGBF_THUMBNAILONLY | SIIGBF_BIGGERSIZEOK)
+                .or_else(|_| factory.GetImage(size, SIIGBF_THUMBNAILONLY | SIIGBF_RESIZETOFIT))
                 .or_else(|_| factory.GetImage(size, SIIGBF_THUMBNAILONLY));
 
             match hbitmap_result {

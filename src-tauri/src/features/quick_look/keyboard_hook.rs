@@ -6,13 +6,20 @@ pub mod windows_hook {
     use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
     use crate::features::quick_look::shell_selection;
 
+    fn trace_enabled() -> bool {
+        static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        *ENABLED.get_or_init(|| std::env::var_os("PRISMA_QL_TRACE").is_some())
+    }
+
     macro_rules! ql_log {
         ($($arg:tt)*) => {{
-            if let Ok(mut f) = std::fs::OpenOptions::new()
-                .create(true).append(true)
-                .open("D:\\Proyectos\\biglexj\\Prisma\\test\\hook_trace.log")
-            {
-                let _ = writeln!(f, "[QL-Hook] {}", format!($($arg)*));
+            if trace_enabled() {
+                if let Ok(mut f) = std::fs::OpenOptions::new()
+                    .create(true).append(true)
+                    .open("D:\\Proyectos\\biglexj\\Prisma\\test\\hook_trace.log")
+                {
+                    let _ = writeln!(f, "[QL-Hook] {}", format!($($arg)*));
+                }
             }
         }};
     }
@@ -414,8 +421,16 @@ pub mod windows_hook {
             return unsafe { CallNextHookEx(None, n_code, w_param, l_param) };
         }
 
-        // Si el foco está en Explorer y dentro de un cuadro de texto (ej. renombrar archivo, barra de búsqueda), ignorar
+        // Si el foco está en RustyFiles y este gestiona Espacio por pipe o DirectLook, ceder la tecla.
+        // Si el foco está en Explorer y dentro de un cuadro de texto (ej. renombrar archivo, barra de búsqueda), ignorar.
         if explorer_focused && !is_quicklook_window {
+            let fg_root = unsafe { GetAncestor(fg, GA_ROOT) };
+            let is_rf = crate::features::quick_look::rustyfiles_bridge::is_rustyfiles_window(fg)
+                || (!fg_root.0.is_null()
+                    && crate::features::quick_look::rustyfiles_bridge::is_rustyfiles_window(fg_root));
+            if is_rf && !crate::features::quick_look::rustyfiles_bridge::should_hook_rustyfiles_space() {
+                return unsafe { CallNextHookEx(None, n_code, w_param, l_param) };
+            }
             let text_edit = unsafe { is_text_edit_focused() };
             ql_log!("Text edit focused: {}", text_edit);
             if text_edit {
@@ -470,6 +485,26 @@ pub mod windows_hook {
 
         let root_owner = unsafe { GetAncestor(fg, GA_ROOTOWNER) };
         if !root_owner.0.is_null() && root_owner != fg && unsafe { is_class_matching(root_owner) } {
+            shell_selection::update_last_explorer_hwnd(root_owner);
+            return true;
+        }
+
+        // Comprobar si la ventana pertenece a RustyFiles (GPUI::Window)
+        if crate::features::quick_look::rustyfiles_bridge::is_rustyfiles_window(fg) {
+            shell_selection::update_last_explorer_hwnd(fg);
+            return true;
+        }
+        if !root.0.is_null()
+            && root != fg
+            && crate::features::quick_look::rustyfiles_bridge::is_rustyfiles_window(root)
+        {
+            shell_selection::update_last_explorer_hwnd(root);
+            return true;
+        }
+        if !root_owner.0.is_null()
+            && root_owner != fg
+            && crate::features::quick_look::rustyfiles_bridge::is_rustyfiles_window(root_owner)
+        {
             shell_selection::update_last_explorer_hwnd(root_owner);
             return true;
         }

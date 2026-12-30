@@ -939,6 +939,36 @@ button:disabled {
   gap: 10px;
 }
 
+.header-status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 32px;
+  padding: 0 12px;
+  border: 1px solid color-mix(in srgb, var(--primary) 34%, var(--outline-variant));
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--primary) 12%, var(--surface-container));
+  color: var(--on-surface);
+  font-size: 0.72rem;
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 160ms ease, border-color 160ms ease;
+}
+
+.header-status-pill:hover {
+  background: color-mix(in srgb, var(--primary) 20%, var(--surface-container));
+  border-color: var(--primary);
+}
+
+.header-status-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--primary);
+  box-shadow: 0 0 8px color-mix(in srgb, var(--primary) 65%, transparent);
+}
+
 .header-search {
   display: flex;
   align-items: center;

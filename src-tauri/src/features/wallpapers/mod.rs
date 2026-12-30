@@ -65,6 +65,9 @@ struct InnerState {
     compositor_enabled: bool,
     compositor_config: compositor::CompositorConfig,
     compositor_app: Option<AppHandle>,
+    compositor_hwnd: Option<isize>,
+    app_handle: Option<AppHandle>,
+    last_synced_dpi: u32,
     compositor_epoch: u64,
 }
 
@@ -87,6 +90,7 @@ pub struct WallpaperController {
     handoff: Arc<handoff::Handoff>,
     inner: Arc<Mutex<InnerState>>,
     monitor_running: Arc<AtomicBool>,
+    sync_in_flight: Arc<AtomicBool>,
     compositor_lifecycle: Arc<Mutex<()>>,
     pub composition_transition: Arc<AtomicBool>,
 }
@@ -110,15 +114,25 @@ impl WallpaperController {
                 compositor_enabled: false,
                 compositor_config,
                 compositor_app: None,
+                compositor_hwnd: None,
+                app_handle: None,
+                last_synced_dpi: 0,
                 compositor_epoch: 0,
             })),
             monitor_running: Arc::new(AtomicBool::new(false)),
+            sync_in_flight: Arc::new(AtomicBool::new(false)),
             compositor_lifecycle: Arc::new(Mutex::new(())),
             composition_transition: Arc::new(AtomicBool::new(false)),
         };
 
         controller.start_monitor_loop();
         controller
+    }
+
+    pub(super) fn register_app_handle(&self, app: AppHandle) {
+        if let Ok(mut inner) = self.inner.lock() {
+            inner.app_handle = Some(app);
+        }
     }
 
     pub fn should_auto_start(&self) -> bool {
@@ -141,6 +155,17 @@ impl WallpaperController {
 
         // Si ya está activo, reanudar
         if inner.engine.is_some() && inner.window.is_some() {
+            let mut pending_comp_resize = None;
+            if let Some(window) = inner.window.as_ref() {
+                if let Some(geo) = window.sync_to_desktop() {
+                    inner.last_synced_dpi = window.current_dpi();
+                    if inner.compositor_enabled {
+                        if let Some(app) = inner.compositor_app.clone().or_else(|| inner.app_handle.clone()) {
+                            pending_comp_resize = Some((app, geo));
+                        }
+                    }
+                }
+            }
             let covered = inner.auto_paused;
             if let Some(engine) = &mut inner.engine {
                 if covered { engine.pause()?; } else { engine.resume()?; }
@@ -148,7 +173,12 @@ impl WallpaperController {
             inner.is_paused = false;
             inner.source_manager.settings_mut().is_active = true;
             let _ = inner.source_manager.save_to_disk();
-            return Ok(self.build_snapshot(&inner));
+            let snapshot = self.build_snapshot(&inner);
+            drop(inner);
+            if let Some((app, geo)) = pending_comp_resize {
+                compositor::resize(&app, geo.width.max(1) as u32, geo.height.max(1) as u32);
+            }
+            return Ok(snapshot);
         }
 
         let media_path = inner
@@ -156,8 +186,22 @@ impl WallpaperController {
             .current_media()
             .ok_or_else(|| "No hay medios válidos en las carpetas activas de Fondos Vivos".to_string())?;
 
-        // 1. Crear ventana nativa en el escritorio de Windows
-        if inner.window.is_none() { inner.window = Some(DesktopWallpaperWindow::create()?); }
+        // 1. Crear o sincronizar ventana nativa en el escritorio de Windows
+        let mut pending_comp_resize = None;
+        if inner.window.is_none() {
+            let win = DesktopWallpaperWindow::create()?;
+            inner.last_synced_dpi = win.current_dpi();
+            inner.window = Some(win);
+        } else if let Some(window) = inner.window.as_ref() {
+            if let Some(geo) = window.sync_to_desktop() {
+                inner.last_synced_dpi = window.current_dpi();
+                if inner.compositor_enabled {
+                    if let Some(app) = inner.compositor_app.clone().or_else(|| inner.app_handle.clone()) {
+                        pending_comp_resize = Some((app, geo));
+                    }
+                }
+            }
+        }
         let wid = inner.window.as_ref().unwrap().raw_handle();
 
         // 2. Inicializar motor libmpv apuntando al HWND
@@ -177,7 +221,12 @@ impl WallpaperController {
         inner.source_manager.settings_mut().is_active = true;
         let _ = inner.source_manager.save_to_disk();
 
-        Ok(self.build_snapshot(&inner))
+        let snapshot = self.build_snapshot(&inner);
+        drop(inner);
+        if let Some((app, geo)) = pending_comp_resize {
+            compositor::resize(&app, geo.width.max(1) as u32, geo.height.max(1) as u32);
+        }
+        Ok(snapshot)
     }
 
     pub fn play_file(&self, path: &str) -> Result<WallpaperStateSnapshot, String> {
@@ -192,15 +241,41 @@ impl WallpaperController {
             WallpaperFit::Cover => "cover",
         };
 
+        let mut pending_comp_resize = None;
         if inner.engine.is_none() || inner.window.is_none() {
-            if inner.window.is_none() { inner.window = Some(DesktopWallpaperWindow::create()?); }
+            if inner.window.is_none() {
+                let win = DesktopWallpaperWindow::create()?;
+                inner.last_synced_dpi = win.current_dpi();
+                inner.window = Some(win);
+            } else if let Some(window) = inner.window.as_ref() {
+                if let Some(geo) = window.sync_to_desktop() {
+                    inner.last_synced_dpi = window.current_dpi();
+                    if inner.compositor_enabled {
+                        if let Some(app) = inner.compositor_app.clone().or_else(|| inner.app_handle.clone()) {
+                            pending_comp_resize = Some((app, geo));
+                        }
+                    }
+                }
+            }
             let wid = inner.window.as_ref().unwrap().raw_handle();
             let mut eng = MediaWallpaperEngine::new(wid, inner.source_manager.settings().audio_enabled)?;
             eng.set_image_duration(inner.source_manager.settings().image_duration_sec);
             eng.load_media(&clean, single, fit_str)?;
             inner.engine = Some(eng);
-        } else if let Some(engine) = &mut inner.engine {
-            engine.load_media(&clean, single, fit_str)?;
+        } else {
+            if let Some(window) = inner.window.as_ref() {
+                if let Some(geo) = window.sync_to_desktop() {
+                    inner.last_synced_dpi = window.current_dpi();
+                    if inner.compositor_enabled {
+                        if let Some(app) = inner.compositor_app.clone().or_else(|| inner.app_handle.clone()) {
+                            pending_comp_resize = Some((app, geo));
+                        }
+                    }
+                }
+            }
+            if let Some(engine) = &mut inner.engine {
+                engine.load_media(&clean, single, fit_str)?;
+            }
         }
 
         if inner.auto_paused {
@@ -209,7 +284,12 @@ impl WallpaperController {
         inner.is_paused = false;
         inner.source_manager.settings_mut().is_active = true;
         let _ = inner.source_manager.save_to_disk();
-        Ok(self.build_snapshot(&inner))
+        let snapshot = self.build_snapshot(&inner);
+        drop(inner);
+        if let Some((app, geo)) = pending_comp_resize {
+            compositor::resize(&app, geo.width.max(1) as u32, geo.height.max(1) as u32);
+        }
+        Ok(snapshot)
     }
 
     pub fn pause(&self) -> Result<WallpaperStateSnapshot, String> {
@@ -297,6 +377,9 @@ impl WallpaperController {
             inner.compositor_epoch += 1;
             // RunEvent::Exit se ejecuta en el hilo UI: destruir antes de liberar la reserva.
             if let Some(app) = inner.compositor_app.take() { compositor::destroy(&app); }
+            inner.compositor_hwnd = None;
+            inner.app_handle = None;
+            inner.last_synced_dpi = 0;
             inner.compositor_enabled = false;
             if let Some(mut engine) = inner.engine.take() {
                 let _ = engine.stop();
@@ -509,8 +592,19 @@ impl WallpaperController {
         if !handoff_restore { self.ensure_wallpaper_control()?; }
         let (epoch, parent) = {
             let mut inner = self.inner.lock().map_err(|e|e.to_string())?;
+            inner.app_handle = Some(app.clone());
             inner.compositor_epoch += 1;
-            (inner.compositor_epoch, inner.window.as_ref().map(|w|w.host_handle()))
+            let synced = inner.window.as_ref().map(|window| {
+                let _ = window.sync_to_desktop();
+                (window.current_dpi(), window.host_handle())
+            });
+            let parent = if let Some((dpi, handle)) = synced {
+                inner.last_synced_dpi = dpi;
+                Some(handle)
+            } else {
+                None
+            };
+            (inner.compositor_epoch, parent)
         };
         if !enabled {
             let host = {
@@ -524,11 +618,13 @@ impl WallpaperController {
         let parent = if let Some(parent)=parent { parent } else {
             let host = compositor::create_host(app)?;
             let parent = host.host_handle();
+            let dpi = host.current_dpi();
             let mut inner = self.inner.lock().map_err(|e|e.to_string())?;
             if inner.compositor_epoch!=epoch {
                 let _=app.run_on_main_thread(move||drop(host));
                 return Err("Activación de capas cancelada".into());
             }
+            inner.last_synced_dpi = dpi;
             inner.window=Some(host);
             parent
         };
@@ -536,14 +632,22 @@ impl WallpaperController {
         // Nunca mantener el mutex de estado mientras el hilo UI crea una ventana.
         let created=compositor::create(app,parent,geo.width.max(0) as u32,geo.height.max(0) as u32);
         let mut inner=self.inner.lock().map_err(|e|e.to_string())?;
-        if inner.compositor_epoch!=epoch || created.is_err() {
-            let handle=app.clone();
-            let host=if inner.engine.is_none() && inner.window.as_ref().is_some_and(|w|w.host_handle()==parent) { inner.window.take() } else {None};
-            let _=app.run_on_main_thread(move||{compositor::destroy(&handle);drop(host);});
-            return Err(created.err().unwrap_or_else(||"Activación de capas cancelada".into()));
-        }
-        inner.compositor_enabled=true;
-        inner.compositor_app=Some(app.clone());
+        let comp_hwnd = match created {
+            Ok(hwnd) if inner.compositor_epoch == epoch => hwnd,
+            other => {
+                let handle = app.clone();
+                let host = if inner.engine.is_none() && inner.window.as_ref().is_some_and(|w| w.host_handle() == parent) {
+                    inner.window.take()
+                } else {
+                    None
+                };
+                let _ = app.run_on_main_thread(move || { compositor::destroy(&handle); drop(host); });
+                return Err(other.err().unwrap_or_else(|| "Activación de capas cancelada".into()));
+            }
+        };
+        inner.compositor_enabled = true;
+        inner.compositor_app = Some(app.clone());
+        inner.compositor_hwnd = Some(comp_hwnd);
         Ok(self.build_snapshot(&inner))
     }
 
@@ -554,6 +658,7 @@ impl WallpaperController {
             let handle=app.clone();
             let _=app.run_on_main_thread(move||compositor::destroy(&handle));
         }
+        inner.compositor_hwnd=None;
         inner.compositor_enabled=false;
     }
 
@@ -651,8 +756,10 @@ impl WallpaperController {
         // aplicación no se cierra con el motor de fondos todavía vivo.
         let inner_weak = Arc::downgrade(&self.inner);
         let running_flag = Arc::clone(&self.monitor_running);
+        let sync_in_flight = Arc::clone(&self.sync_in_flight);
 
         std::thread::spawn(move || {
+            let mut was_locked = false;
             while running_flag.load(Ordering::Relaxed) {
                 std::thread::sleep(std::time::Duration::from_millis(150));
 
@@ -660,8 +767,40 @@ impl WallpaperController {
                     break;
                 };
 
+                let unlocked = startup::is_interactive_desktop_unlocked();
+                let just_unlocked = was_locked && unlocked;
+                was_locked = !unlocked;
+
+                let mut pending_sync: Option<(Option<AppHandle>, Arc<Mutex<InnerState>>)> = None;
                 if let Ok(mut inner) = inner_arc.lock() {
-                    inner.auto_paused = inner.window.is_some() && visibility::desktop_covered();
+                    if unlocked {
+                        if let Some(window) = inner.window.as_ref() {
+                            let target = ScreenGeometry::current();
+                            let dpi = window.current_dpi();
+                            let host_needs = window.needs_sync(target)
+                                || (dpi != 0 && dpi != inner.last_synced_dpi);
+                            let comp_needs = inner.compositor_enabled
+                                && inner.compositor_hwnd.is_some_and(|hwnd| {
+                                    compositor::needs_resize_hwnd(
+                                        hwnd,
+                                        target.width.max(1) as u32,
+                                        target.height.max(1) as u32,
+                                    )
+                                });
+                            if (just_unlocked || host_needs || comp_needs)
+                                && !sync_in_flight.swap(true, Ordering::SeqCst)
+                            {
+                                let app = inner
+                                    .app_handle
+                                    .clone()
+                                    .or_else(|| inner.compositor_app.clone());
+                                pending_sync = Some((app, Arc::clone(&inner_arc)));
+                            }
+                        }
+                    }
+
+                    inner.auto_paused = inner.window.is_some()
+                        && (!unlocked || visibility::desktop_covered());
                     let paused = inner.is_paused || inner.auto_paused;
                     if let Some(engine) = inner.engine.as_mut() {
                         if engine.is_paused() != paused {
@@ -691,6 +830,47 @@ impl WallpaperController {
                                 let _ = engine.load_media(&next_media, single, fit_str);
                             }
                         }
+                    }
+                }
+
+                // Sincronizar las superficies fuera del lock de estado para evitar
+                // interbloqueos con comandos ejecutados en el hilo UI.
+                if let Some((maybe_app, state_arc)) = pending_sync {
+                    let sync_flag = Arc::clone(&sync_in_flight);
+                    if let Some(app) = maybe_app {
+                        let handle = app.clone();
+                        let dispatch = app.run_on_main_thread(move || {
+                            let resize_target = if let Ok(mut inner) = state_arc.lock() {
+                                if let Some(window) = inner.window.as_ref() {
+                                    let geo = window.sync_to_desktop();
+                                    inner.last_synced_dpi = window.current_dpi();
+                                    geo.filter(|_| inner.compositor_enabled)
+                                } else {
+                                    None
+                                }
+                            } else {
+                                None
+                            };
+                            if let Some(geo) = resize_target {
+                                compositor::resize_on_main_thread(
+                                    &handle,
+                                    geo.width.max(1) as u32,
+                                    geo.height.max(1) as u32,
+                                );
+                            }
+                            sync_flag.store(false, Ordering::SeqCst);
+                        });
+                        if dispatch.is_err() {
+                            sync_in_flight.store(false, Ordering::SeqCst);
+                        }
+                    } else {
+                        if let Ok(mut inner) = state_arc.lock() {
+                            if let Some(window) = inner.window.as_ref() {
+                                let _ = window.sync_to_desktop();
+                                inner.last_synced_dpi = window.current_dpi();
+                            }
+                        }
+                        sync_flag.store(false, Ordering::SeqCst);
                     }
                 }
             }

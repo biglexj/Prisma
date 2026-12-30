@@ -161,8 +161,8 @@
 }
 
 .dsp-device-menu {
-  right: 0;
-  left: auto;
+  left: 0;
+  right: auto;
   min-width: 320px;
 }
 

@@ -32,6 +32,12 @@ export interface AudioEndpointInfo {
   isVirtual: boolean;
 }
 
+export interface OutputLockConfig {
+  locked: boolean;
+  deviceId: string | null;
+  deviceName: string | null;
+}
+
 export interface MultiOutputDevice {
   id: string;
   gain: number;

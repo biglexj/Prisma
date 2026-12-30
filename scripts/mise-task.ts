@@ -1,5 +1,6 @@
 #!/usr/bin/env bun
 import { publishRelease } from "../../Scripts/releases/aurora-publisher.ts";
+import { syncLocalRelease } from "../../Scripts/releases/sync-local-release.ts";
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { resolve, join } from "node:path";
@@ -208,7 +209,9 @@ export async function main(args = Bun.argv.slice(2)): Promise<number> {
         if (isPlan) return 0;
 
         const child = Bun.spawn(psArgs, { cwd: root, stdin: "inherit", stdout: "inherit", stderr: "inherit" });
-        return (await child.exited) ?? 0;
+        const exitCode = (await child.exited) ?? 0;
+        if (exitCode === 0) syncLocalRelease(root);
+        return exitCode;
     }
 
     if (action === "publish") {

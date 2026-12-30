@@ -1261,7 +1261,7 @@ export function VideoPlayer({
       // Atajo dedicado para enviar a segundo plano ("escuchar de fondo sin pausar"):
       // H, Shift + H, Ctrl + H o Shift + B
       if (
-        (e.shiftKey && (e.key.toLowerCase() === "b" || e.key.toLowerCase() === "h")) ||
+        (e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey && (e.key.toLowerCase() === "b" || e.key.toLowerCase() === "h")) ||
         (e.ctrlKey && e.key.toLowerCase() === "h") ||
         (e.key.toLowerCase() === "h" && !e.ctrlKey && !e.altKey && !e.metaKey)
       ) {

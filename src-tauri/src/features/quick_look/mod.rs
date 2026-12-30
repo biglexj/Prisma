@@ -2,6 +2,8 @@ pub mod folder_statistics;
 mod html_document;
 pub mod keyboard_hook;
 pub mod model;
+pub mod pipe_server;
+pub mod rustyfiles_bridge;
 pub mod service;
 pub mod shell_selection;
 

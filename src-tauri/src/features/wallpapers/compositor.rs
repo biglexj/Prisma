@@ -142,19 +142,189 @@ fn initialize_overlay_opacity(hwnd: windows::Win32::Foundation::HWND) -> Result<
     Ok(())
 }
 
+#[cfg(windows)]
+fn apply_compositor_bounds(
+    window: &tauri::WebviewWindow,
+    width: u32,
+    height: u32,
+) -> Result<(), String> {
+    use windows::{
+        core::w,
+        Win32::{
+            Foundation::{HWND, RECT},
+            UI::WindowsAndMessaging::{
+                FindWindowExW, GetClientRect, SetWindowPos, HWND_TOP, SWP_FRAMECHANGED,
+                SWP_NOACTIVATE, SWP_NOZORDER, SWP_SHOWWINDOW,
+            },
+        },
+    };
+    let _dpi = super::window::PerMonitorDpiGuard::enter();
+    let w = width.max(1) as i32;
+    let h = height.max(1) as i32;
+    let raw = window.hwnd().map_err(|e| e.to_string())?;
+    let hwnd = HWND(raw.0 as *mut std::ffi::c_void);
+    unsafe {
+        SetWindowPos(
+            hwnd,
+            HWND_TOP,
+            0,
+            0,
+            w,
+            h,
+            SWP_SHOWWINDOW | SWP_NOACTIVATE | SWP_FRAMECHANGED,
+        )
+        .map_err(|e| e.to_string())?;
+        if let Ok(wry_hwnd) = FindWindowExW(hwnd, HWND::default(), w!("WRY_WEBVIEW"), None) {
+            if !wry_hwnd.is_invalid() {
+                let mut wry_rect = RECT::default();
+                let matches = GetClientRect(wry_hwnd, &mut wry_rect).is_ok()
+                    && super::window::client_size_matches(
+                        (
+                            wry_rect.right - wry_rect.left,
+                            wry_rect.bottom - wry_rect.top,
+                        ),
+                        w,
+                        h,
+                    );
+                if !matches {
+                    let _ = SetWindowPos(
+                        wry_hwnd,
+                        HWND::default(),
+                        0,
+                        0,
+                        w,
+                        h,
+                        SWP_NOZORDER | SWP_NOACTIVATE,
+                    );
+                }
+            }
+        }
+    }
+    window
+        .with_webview(move |webview| unsafe {
+            let controller = webview.controller();
+            let mut bounds = Default::default();
+            if controller.Bounds(&mut bounds).is_ok() {
+                bounds.left = 0;
+                bounds.top = 0;
+                bounds.right = w;
+                bounds.bottom = h;
+                let _ = controller.SetBounds(bounds);
+            }
+            let _ = controller.NotifyParentWindowPositionChanged();
+        })
+        .map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+/// Debe ejecutarse en el hilo UI.
+pub fn resize_on_main_thread(app: &AppHandle, width: u32, height: u32) {
+    #[cfg(windows)]
+    if let Some(window) = app.get_webview_window(COMPOSITOR_LABEL) {
+        let _ = apply_compositor_bounds(&window, width, height);
+    }
+    #[cfg(not(windows))]
+    let _ = (app, width, height);
+}
+
+pub fn resize(app: &AppHandle, width: u32, height: u32) {
+    let handle = app.clone();
+    let _ = app.run_on_main_thread(move || resize_on_main_thread(&handle, width, height));
+}
+
+/// Comprobación de solo lectura sobre el HWND en caché del compositor.
+/// No consulta `WebviewWindow::hwnd()` para no despachar al hilo UI mientras
+/// el monitor mantiene el mutex de estado (evita interbloqueo AB-BA).
+pub fn needs_resize_hwnd(compositor_hwnd: isize, width: u32, height: u32) -> bool {
+    #[cfg(windows)]
+    {
+        use windows::{
+            core::w,
+            Win32::{
+                Foundation::{HWND, RECT},
+                UI::WindowsAndMessaging::{FindWindowExW, GetClientRect, IsWindow},
+            },
+        };
+        if compositor_hwnd == 0 {
+            return false;
+        }
+        let _dpi = super::window::PerMonitorDpiGuard::enter();
+        let hwnd = HWND(compositor_hwnd as *mut std::ffi::c_void);
+        let w = width.max(1) as i32;
+        let h = height.max(1) as i32;
+        unsafe {
+            if !IsWindow(hwnd).as_bool() {
+                return false;
+            }
+            let mut rect = RECT::default();
+            if GetClientRect(hwnd, &mut rect).is_err()
+                || !super::window::client_size_matches(
+                    (rect.right - rect.left, rect.bottom - rect.top),
+                    w,
+                    h,
+                )
+            {
+                return true;
+            }
+            if let Ok(wry_hwnd) = FindWindowExW(hwnd, HWND::default(), w!("WRY_WEBVIEW"), None) {
+                if !wry_hwnd.is_invalid() {
+                    let mut wry_rect = RECT::default();
+                    if GetClientRect(wry_hwnd, &mut wry_rect).is_err()
+                        || !super::window::client_size_matches(
+                            (
+                                wry_rect.right - wry_rect.left,
+                                wry_rect.bottom - wry_rect.top,
+                            ),
+                            w,
+                            h,
+                        )
+                    {
+                        return true;
+                    }
+                    if let Ok(chrome_hwnd) =
+                        FindWindowExW(wry_hwnd, HWND::default(), w!("Chrome_WidgetWin_0"), None)
+                    {
+                        if !chrome_hwnd.is_invalid() {
+                            let mut chrome_rect = RECT::default();
+                            if GetClientRect(chrome_hwnd, &mut chrome_rect).is_err()
+                                || !super::window::client_size_matches(
+                                    (
+                                        chrome_rect.right - chrome_rect.left,
+                                        chrome_rect.bottom - chrome_rect.top,
+                                    ),
+                                    w,
+                                    h,
+                                )
+                            {
+                                return true;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        false
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (compositor_hwnd, width, height);
+        false
+    }
+}
+
 // Se llama desde spawn_blocking. Crear y alojar el webview corresponde al hilo UI;
 // un comando síncrono que espere ese mismo hilo produciría un interbloqueo.
 #[cfg(windows)]
-pub fn create(app: &AppHandle, parent: isize, width: u32, height: u32) -> Result<(), String> {
+pub fn create(app: &AppHandle, parent: isize, width: u32, height: u32) -> Result<isize, String> {
     let handle = app.clone();
     let (sender, receiver) = std::sync::mpsc::channel();
     app.run_on_main_thread(move || {
         use tauri::{WebviewUrl, WebviewWindowBuilder};
         use windows::Win32::{Foundation::HWND, UI::WindowsAndMessaging::{
-            GetWindowLongPtrW, SetParent, SetWindowLongPtrW, SetWindowPos, HWND_TOP,
-            GWL_STYLE, SWP_NOACTIVATE, SWP_SHOWWINDOW, SWP_FRAMECHANGED, WS_CHILD, WS_POPUP,
+            GetWindowLongPtrW, SetParent, SetWindowLongPtrW, GWL_STYLE, WS_CHILD, WS_POPUP,
         }};
-        let result = (|| -> Result<(), String> {
+        let result = (|| -> Result<isize, String> {
+            let _dpi = super::window::PerMonitorDpiGuard::enter();
             let window = if let Some(existing) = handle.get_webview_window(COMPOSITOR_LABEL) {
                 existing
             } else {
@@ -174,9 +344,8 @@ pub fn create(app: &AppHandle, parent: isize, width: u32, height: u32) -> Result
                 SetWindowLongPtrW(hwnd, GWL_STYLE, (style & !(WS_POPUP.0 as isize)) | WS_CHILD.0 as isize);
                 SetParent(hwnd, HWND(parent as *mut std::ffi::c_void)).map_err(|e| e.to_string())?;
                 initialize_overlay_opacity(hwnd)?;
-                SetWindowPos(hwnd, HWND_TOP, 0, 0, width as i32, height as i32,
-                    SWP_SHOWWINDOW | SWP_NOACTIVATE | SWP_FRAMECHANGED).map_err(|e| e.to_string())?;
             }
+            apply_compositor_bounds(&window, width, height)?;
             #[cfg(debug_assertions)]
             window.with_webview(|webview| unsafe {
                 let mut visible = Default::default();
@@ -184,7 +353,7 @@ pub fn create(app: &AppHandle, parent: isize, width: u32, height: u32) -> Result
                     eprintln!("[Fondos Vivos] Superficie WebView2 visible: {}", visible.as_bool());
                 }
             }).map_err(|e| e.to_string())?;
-            Ok(())
+            Ok(raw.0 as isize)
         })();
         if result.is_err() { destroy(&handle); }
         let _ = sender.send(result);
@@ -193,7 +362,7 @@ pub fn create(app: &AppHandle, parent: isize, width: u32, height: u32) -> Result
 }
 
 #[cfg(not(windows))]
-pub fn create(_: &AppHandle, _: isize, _: u32, _: u32) -> Result<(), String> {
+pub fn create(_: &AppHandle, _: isize, _: u32, _: u32) -> Result<isize, String> {
     Err("La composición de escritorio requiere Windows".into())
 }
 
@@ -232,6 +401,7 @@ mod tests {
         }}};
         let _guard=super::super::HOST_WINDOW_LOCK.lock().unwrap_or_else(|e|e.into_inner());
         let host=super::super::window::DesktopWallpaperWindow::create().unwrap();
+        let _dpi=super::super::window::PerMonitorDpiGuard::enter();
         let child=unsafe{CreateWindowExW(WS_EX_LAYERED|WS_EX_TRANSPARENT|WS_EX_NOACTIVATE,w!("STATIC"),w!("Prisma overlay test"),
             WS_POPUP|WS_VISIBLE,0,0,4,4,None,None,None,None)}.unwrap();
         let result=||{
@@ -248,6 +418,9 @@ mod tests {
             assert_eq!(alpha,255);assert_ne!(flags.0 & LWA_ALPHA.0,0);
         };
         let outcome=std::panic::catch_unwind(result);
+        assert!(needs_resize_hwnd(child.0 as isize, 1920, 1080));
+        assert!(!needs_resize_hwnd(child.0 as isize, 4, 4));
+        assert!(!needs_resize_hwnd(0, 1920, 1080));
         let _=unsafe{DestroyWindow(child)};
         outcome.unwrap();
     }

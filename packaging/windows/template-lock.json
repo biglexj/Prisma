@@ -1,7 +1,7 @@
 {
   "version": "2.0.4",
-  "reviewedCommit": "b898a35",
+  "reviewedCommit": "91663f7",
   "template": "BiglexModernUI.iss",
-  "sha256": "b898a359e28685235c35b6776a230d5368823a5af321e500ab3f511d57d41a6b",
-  "reason": "Sincronizada con Scripts/tools/inno/BiglexModernUI.iss (incluye ModernPreparingLayout para aplicaciones abiertas)."
+  "sha256": "91663f7bfbd1a3b227ed4f70a5a19d07e0890c1d07792bad5b8cdec9af8c21d4",
+  "reason": "Sincronizada con Scripts/tools/inno/BiglexModernUI.iss (incluye ModernPreparingLayout y ajuste de escala en ModernConfirmExit)."
 }

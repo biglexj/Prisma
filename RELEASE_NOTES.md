@@ -2,15 +2,19 @@
 
 Registro de cambios y versiones de Prisma.
 
-## [2.0.4] - 2026-11-11 · Preparación local
+## [2.0.4] - 2026-12-30
 
-Los controles de vídeo de Quick Look y del reproductor completo incorporan una sombra más tenue que se desvanece hacia el borde superior. Quick Look mantiene el botón de maximizar y restaurar visible en la cabecera; los dobles clics sobre botones de la cabecera no activan la maximización.
+Fondos Vivos corrige el cálculo de dimensiones y escala DPI en configuraciones multimonitor o con pantallas clonadas, mantiene la superficie web sincronizada con el contenedor del escritorio y retrasa el arranque automático hasta que la sesión interactiva de Windows se desbloquea. Se corrige además un interbloqueo entre el hilo monitor de fondos y el hilo principal de la interfaz mediante consultas directas al HWND en caché y operaciones de ventana asíncronas.
 
-Los tooltips compartidos sustituyen los cuadros nativos por una presentación translúcida con desenfoque y borde sutil que utiliza los colores del tema activo. Se actualizan al cambiar la acción, admiten foco de teclado y omiten etiquetas redundantes de la barra lateral.
+Quick Look añade compatibilidad con RustyFiles tanto por lectura de selección vía `state_api` (incluyendo detección de ventanas `GPUI::Window`) como mediante servidor del pipe estándar `QuickLook.App.Pipe`, junto con una opción configurable para habilitar o desactivar la navegación circular. El guardado de HTML completo sin recorte a 32 KB, la visibilidad del botón de maximizar y los tooltips translúcidos adaptados al tema quedan integrados en esta versión.
 
-Las notas públicas se sincronizan con la versión de los manifiestos. La preparación del instalador distingue ahora entre notas de otra versión y notas con rutas locales, conservando ambas validaciones.
+En audio, el ecualizador incorpora un selector de salida con bloqueo configurable mediante atajo local (`Ctrl + Mayús + B`) y global (`Ctrl + Mayús + Alt + B`), mientras que la transmisión de audio al teléfono prioriza el enlace USB y mantiene Wi-Fi como respaldo. Los controles de vídeo de Quick Look y del reproductor completo incorporan un degradado más suave bajo la barra de progreso.
 
-Validación visual en la aplicación instalada y publicación pendientes.
+La bandeja superior Synapse amplía sus destinos orbitales para enviar archivos directamente a Luna Fetch, Gallery-DL y Prisma Upscaler, ocultándose automáticamente si se solicita ante pantalla completa. El capturador de pantalla suma un menú contextual rápido para cambiar modo, intención, deshacer/rehacer y guardar. Configuración reorganiza los ajustes de herramientas, densidad de cuadrícula Bento y Quick Look, y el instalador incorpora la escala corregida en la confirmación de salida.
+
+## [2.0.3] - 2026-11-09
+
+Synapse permite cuatro elementos fijados, reserva la quinta casilla para temporales y muestra el progreso de envío. Se corrigen animaciones de progreso y se incorpora la pausa automática de fondos vivos ante ventanas maximizadas o a pantalla completa.
 
 ## [2.0.2] - 2026-11-02
 

@@ -1,0 +1,124 @@
+.dsp-output-control-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.dsp-device-trigger.is-locked {
+  border-color: color-mix(in srgb, var(--primary) 55%, var(--outline-variant));
+  background: color-mix(in srgb, var(--primary) 12%, var(--surface-container-high));
+}
+
+.dsp-output-lock-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  flex-shrink: 0;
+  border-radius: 12px;
+  border: 1px solid var(--outline-variant);
+  background: var(--surface-container-high);
+  color: var(--on-surface-variant);
+  cursor: pointer;
+  transition: background-color 0.2s ease, border-color 0.2s ease, color 0.2s ease;
+}
+
+.dsp-output-lock-btn:hover {
+  background: var(--surface-container-highest);
+  border-color: var(--primary);
+  color: var(--on-surface);
+}
+
+.dsp-output-lock-btn.is-locked {
+  background: color-mix(in srgb, var(--primary) 16%, var(--surface-container-high));
+  border-color: color-mix(in srgb, var(--primary) 55%, transparent);
+  color: var(--primary);
+}
+
+.dsp-output-lock-btn:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+
+.dsp-output-lock-btn svg {
+  width: 16px;
+  height: 16px;
+}
+
+.dsp-device-item-badges {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+  color: var(--primary);
+}
+
+.dsp-device-item-badges svg {
+  width: 14px;
+  height: 14px;
+}
+
+.dsp-output-offline-notice {
+  margin: 0;
+  padding: 6px 12px 8px;
+  font-size: 0.74rem;
+  color: var(--error);
+  border-top: 1px solid var(--outline-variant);
+  background: color-mix(in srgb, var(--error) 8%, transparent);
+}
+
+.dsp-output-lock-footer {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.dsp-output-lock-footer-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.dsp-output-lock-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border: 1px solid var(--outline-variant);
+  border-radius: 10px;
+  padding: 6px 10px;
+  background: var(--surface-container);
+  color: var(--on-surface);
+  font-size: 0.76rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.dsp-output-lock-toggle:hover {
+  border-color: var(--primary);
+}
+
+.dsp-output-lock-toggle.is-locked {
+  background: color-mix(in srgb, var(--primary) 16%, transparent);
+  border-color: color-mix(in srgb, var(--primary) 50%, transparent);
+  color: var(--primary);
+}
+
+.dsp-output-lock-toggle svg {
+  width: 14px;
+  height: 14px;
+}
+
+.dsp-output-lock-shortcuts {
+  font-size: 0.7rem;
+  line-height: 1.35;
+  color: var(--on-surface-variant);
+}
+
+.dsp-output-lock-error {
+  margin: 0;
+  font-size: 0.72rem;
+  color: var(--error);
+}

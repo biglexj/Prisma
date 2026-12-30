@@ -59,6 +59,7 @@ pub fn raw_input(hwnd:windows::Win32::Foundation::HWND,lparam:windows::Win32::Fo
     let mut state=match INPUT.lock(){Ok(state)if state.target==hwnd.0 as isize=>state,_=>return};
     let mut raw=RAWINPUT::default();let mut size=std::mem::size_of::<RAWINPUT>() as u32;
     unsafe {
+        let _dpi = super::window::PerMonitorDpiGuard::enter();
         let result=GetRawInputData(HRAWINPUT(lparam.0 as *mut _),RID_INPUT,Some(&mut raw as *mut _ as *mut _),&mut size,std::mem::size_of::<RAWINPUTHEADER>() as u32);
         if result==u32::MAX || raw.header.dwType!=RIM_TYPEMOUSE.0 {return;}
         // No consultar ventanas para cada movimiento si no hay gesto en curso.

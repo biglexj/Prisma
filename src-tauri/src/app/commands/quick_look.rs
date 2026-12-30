@@ -103,6 +103,16 @@ pub fn quick_look_get_shortcut() -> String {
 }
 
 #[tauri::command]
+pub fn quick_look_set_wrap_navigation(state: State<'_, QuickLookState>, enabled: bool) {
+    state.set_wrap_navigation(enabled);
+}
+
+#[tauri::command]
+pub fn quick_look_get_wrap_navigation(state: State<'_, QuickLookState>) -> bool {
+    state.is_wrap_navigation()
+}
+
+#[tauri::command]
 pub fn autostart_get_status() -> bool {
     is_autostart_enabled()
 }

@@ -1,6 +1,7 @@
 #[cfg(windows)]
 pub mod windows_impl {
     use std::path::PathBuf;
+    use crate::features::quick_look::rustyfiles_bridge;
     use windows::core::{w, Interface, GUID, PWSTR, VARIANT};
     use windows::Win32::Foundation::{HWND, RECT};
     use windows::Win32::System::Com::{
@@ -18,13 +19,20 @@ pub mod windows_impl {
         GA_ROOT, GUITHREADINFO,
     };
 
+    fn trace_enabled() -> bool {
+        static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        *ENABLED.get_or_init(|| std::env::var_os("PRISMA_QL_TRACE").is_some())
+    }
+
     macro_rules! ql_log {
         ($($arg:tt)*) => {{
-            if let Ok(mut f) = std::fs::OpenOptions::new()
-                .create(true).append(true)
-                .open("D:\\Proyectos\\biglexj\\Prisma\\test\\hook_trace.log")
-            {
-                let _ = writeln!(f, "[QL-Selection] {}", format!($($arg)*));
+            if trace_enabled() {
+                if let Ok(mut f) = std::fs::OpenOptions::new()
+                    .create(true).append(true)
+                    .open("D:\\Proyectos\\biglexj\\Prisma\\test\\hook_trace.log")
+                {
+                    let _ = writeln!(f, "[QL-Selection] {}", format!($($arg)*));
+                }
             }
         }};
     }
@@ -68,15 +76,49 @@ pub mod windows_impl {
         get_active_selection_info().map(|s| s.primary_path)
     }
 
+    pub enum ForegroundSelectionPoll {
+        Selected(SelectionInfo),
+        Empty,
+        Unavailable,
+    }
+
     pub fn foreground_selection_source() -> Option<isize> {
         unsafe {
             let fg = GetForegroundWindow();
             if fg.0.is_null() { return None; }
             let root = GetAncestor(fg, GA_ROOT);
+            let effective = if !root.0.is_null() { root } else { fg };
+            if rustyfiles_bridge::is_rustyfiles_window(effective) {
+                return Some(effective.0 as isize);
+            }
             let mut class = [0u16; 256];
-            let len = GetClassNameW(root, &mut class);
+            let len = GetClassNameW(effective, &mut class);
             let name = String::from_utf16_lossy(&class[..len.max(0) as usize]);
-            matches!(name.as_str(), "CabinetWClass" | "ExploreWClass" | "Progman" | "WorkerW").then_some(root.0 as isize)
+            matches!(name.as_str(), "CabinetWClass" | "ExploreWClass" | "Progman" | "WorkerW").then_some(effective.0 as isize)
+        }
+    }
+
+    pub fn poll_foreground_selection() -> ForegroundSelectionPoll {
+        let Some(source) = foreground_selection_source() else {
+            return ForegroundSelectionPoll::Empty;
+        };
+        let hwnd = HWND(source as *mut core::ffi::c_void);
+        if rustyfiles_bridge::is_rustyfiles_window(hwnd) {
+            return match rustyfiles_bridge::query_selection(Some(hwnd)) {
+                rustyfiles_bridge::StateSelectionResult::Selected(info) => {
+                    ForegroundSelectionPoll::Selected(info)
+                }
+                rustyfiles_bridge::StateSelectionResult::Empty => {
+                    ForegroundSelectionPoll::Empty
+                }
+                rustyfiles_bridge::StateSelectionResult::Unavailable => {
+                    ForegroundSelectionPoll::Unavailable
+                }
+            };
+        }
+        match get_foreground_selection_info() {
+            Some(info) => ForegroundSelectionPoll::Selected(info),
+            None => ForegroundSelectionPoll::Empty,
         }
     }
 
@@ -93,6 +135,14 @@ pub mod windows_impl {
     unsafe fn get_selected_file_internal(allow_cached: bool) -> Option<SelectionInfo> {
         let fg = unsafe { GetForegroundWindow() };
         if !fg.0.is_null() {
+            if rustyfiles_bridge::is_rustyfiles_window(fg) {
+                update_last_explorer_hwnd(fg);
+                return match rustyfiles_bridge::query_selection(Some(fg)) {
+                    rustyfiles_bridge::StateSelectionResult::Selected(info) => Some(info),
+                    _ => None,
+                };
+            }
+
             let mut class_name = [0u16; 256];
             let len = unsafe { GetClassNameW(fg, &mut class_name) };
             let class_str = if len > 0 {
@@ -118,6 +168,13 @@ pub mod windows_impl {
             // Si la ventana en foco es un subcontrol de Explorer o Desktop, verificar la raíz
             let root = unsafe { GetAncestor(fg, GA_ROOT) };
             if !root.0.is_null() && root != fg {
+                if rustyfiles_bridge::is_rustyfiles_window(root) {
+                    update_last_explorer_hwnd(root);
+                    return match rustyfiles_bridge::query_selection(Some(root)) {
+                        rustyfiles_bridge::StateSelectionResult::Selected(info) => Some(info),
+                        _ => None,
+                    };
+                }
                 let mut root_class = [0u16; 256];
                 let rlen = unsafe { GetClassNameW(root, &mut root_class) };
                 if rlen > 0 {
@@ -144,9 +201,18 @@ pub mod windows_impl {
         let val = LAST_EXPLORER_HWND.load(Ordering::SeqCst);
         if val != 0 {
             let cached = HWND(val as *mut core::ffi::c_void);
-            ql_log!("Intentando selección con LAST_EXPLORER_HWND: {:?}", cached);
-            if let Some(info) = unsafe { get_selection_from_explorer(cached) } {
-                return Some(info);
+            if rustyfiles_bridge::is_rustyfiles_window(cached) {
+                ql_log!("Intentando selección RustyFiles con LAST_EXPLORER_HWND: {:?}", cached);
+                if let rustyfiles_bridge::StateSelectionResult::Selected(info) =
+                    rustyfiles_bridge::query_selection(Some(cached))
+                {
+                    return Some(info);
+                }
+            } else {
+                ql_log!("Intentando selección con LAST_EXPLORER_HWND: {:?}", cached);
+                if let Some(info) = unsafe { get_selection_from_explorer(cached) } {
+                    return Some(info);
+                }
             }
         }
 
@@ -518,8 +584,15 @@ pub mod windows_impl {
     pub fn get_active_selection() -> Option<PathBuf> {
         None
     }
+    pub enum ForegroundSelectionPoll {
+        Selected(SelectionInfo),
+        Empty,
+        Unavailable,
+    }
+
     pub fn foreground_selection_source() -> Option<isize> { None }
     pub fn get_foreground_selection_info() -> Option<SelectionInfo> { None }
+    pub fn poll_foreground_selection() -> ForegroundSelectionPoll { ForegroundSelectionPoll::Empty }
 }
 
 pub use windows_impl::*;

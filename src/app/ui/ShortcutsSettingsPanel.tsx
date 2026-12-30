@@ -13,6 +13,10 @@ interface ShortcutItem {
   id: string;
   label: string;
   keys: string[];
+  icon?: IconName;
+  active?: boolean;
+  statusText?: string;
+  onClick?: () => void;
 }
 
 interface ShortcutCategory {
@@ -24,7 +28,7 @@ interface ShortcutCategory {
 }
 
 export function ShortcutsSettingsPanel({ quickLookShortcut }: ShortcutsSettingsPanelProps) {
-  const { mobileAudioOutput } = useDsp();
+  const { mobileAudioOutput, outputLock, toggleOutputLock } = useDsp();
   const mobileShortcut = mobileAudioOutput.status.shortcut;
   const [selectedCategory, setSelectedCategory] = useState<ShortcutCategoryKey>("all");
   const [searchQuery, setSearchQuery] = useState("");
@@ -59,6 +63,21 @@ export function ShortcutsSettingsPanel({ quickLookShortcut }: ShortcutsSettingsP
           { id: "play_pause_global", label: "Reproducir / Pausar", keys: ["Espacio"] },
           { id: "quick_look", label: "Previsualización (Quick Look)", keys: [quickLookBadge] },
           { id: "mobile_speaker", label: "Usar el teléfono como altavoz", keys: ["Shift + T", mobileShortcut ? mobileShortcut.replaceAll("+", " + ").replace("Shift", "Mayús") : "Desactivado"] },
+          {
+            id: "lock_audio_output",
+            label: "Bloquear / desbloquear salida de audio",
+            keys: ["Ctrl + Mayús + B", "Ctrl + Mayús + Alt + B"],
+            icon: outputLock.locked ? "lock" : "unlock",
+            active: outputLock.locked,
+            statusText: outputLock.locked
+              ? outputLock.deviceName
+                ? `Bloqueada: ${outputLock.deviceName}`
+                : "Bloqueada"
+              : "Desbloqueada",
+            onClick: () => {
+              void toggleOutputLock();
+            },
+          },
           { id: "screen_capture", label: "Captura de pantalla rápida", keys: ["Impr Pant", "Mayús + Impr Pant"] },
         ],
       },
@@ -137,7 +156,7 @@ export function ShortcutsSettingsPanel({ quickLookShortcut }: ShortcutsSettingsP
         ],
       },
     ];
-  }, [quickLookBadge, mobileShortcut]);
+  }, [quickLookBadge, mobileShortcut, outputLock.locked, outputLock.deviceName, toggleOutputLock]);
 
   const totalShortcutsCount = useMemo(() => {
     return categories.reduce((acc, cat) => acc + cat.items.length, 0);
@@ -264,18 +283,43 @@ export function ShortcutsSettingsPanel({ quickLookShortcut }: ShortcutsSettingsP
               </div>
 
               <div className="shortcuts-list">
-                {category.items.map((item) => (
-                  <div key={item.id} className="shortcut-row">
-                    <span className="shortcut-row-label">{item.label}</span>
-                    <div className="shortcut-row-keys">
-                      {item.keys.map((k) => (
-                        <kbd key={k} className="shortcut-kbd-pill">
-                          {k}
-                        </kbd>
-                      ))}
+                {category.items.map((item) =>
+                  item.onClick ? (
+                    <button
+                      key={item.id}
+                      type="button"
+                      className={`shortcut-row is-interactive ${item.active ? "is-active" : ""}`}
+                      aria-pressed={item.active}
+                      onClick={item.onClick}
+                    >
+                      <span className="shortcut-row-label-wrap">
+                        {item.icon ? <Icon name={item.icon} /> : null}
+                        <span className="shortcut-row-label">{item.label}</span>
+                        {item.statusText ? (
+                          <span className="shortcut-row-status">{item.statusText}</span>
+                        ) : null}
+                      </span>
+                      <div className="shortcut-row-keys">
+                        {item.keys.map((k) => (
+                          <kbd key={k} className="shortcut-kbd-pill">
+                            {k}
+                          </kbd>
+                        ))}
+                      </div>
+                    </button>
+                  ) : (
+                    <div key={item.id} className="shortcut-row">
+                      <span className="shortcut-row-label">{item.label}</span>
+                      <div className="shortcut-row-keys">
+                        {item.keys.map((k) => (
+                          <kbd key={k} className="shortcut-kbd-pill">
+                            {k}
+                          </kbd>
+                        ))}
+                      </div>
                     </div>
-                  </div>
-                ))}
+                  ),
+                )}
               </div>
             </div>
           ))}

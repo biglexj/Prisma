@@ -1,6 +1,6 @@
 pub mod capture;
 mod metadata;
-mod toast;
+pub(crate) mod toast;
 use std::io::{Read, Write};
 use std::net::{IpAddr, Shutdown, SocketAddr, TcpStream};
 use std::path::PathBuf;
@@ -24,7 +24,7 @@ pub struct MobileAudioDevice { pub id: String, pub name: String, pub address: St
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RelayStatus {
-    pub enabled: bool, pub connection: String, pub device: Option<MobileAudioDevice>, pub volume: f32,
+    pub enabled: bool, pub connection: String, pub transport: String, pub device: Option<MobileAudioDevice>, pub volume: f32,
     pub capture_device_id: Option<String>, pub shortcut: String, pub default_shortcut: String, pub shortcut_error: Option<String>,
     pub error: Option<String>, pub sample_rate: u32,
 }
@@ -51,7 +51,7 @@ impl AudioRelayService {
         let needs_save = config.shortcut.is_empty() || config.shortcut != default_shortcut;
         config.shortcut = default_shortcut.into();
         config.volume = if config.volume.is_finite() { config.volume.clamp(0.0, 1.0) } else { 1.0 };
-        let status = RelayStatus { enabled: false, connection: "off".into(), device: config.device.clone(), volume: config.volume,
+        let status = RelayStatus { enabled: false, connection: "off".into(), transport: "off".into(), device: config.device.clone(), volume: config.volume,
             capture_device_id: config.capture_device_id.clone(), shortcut: config.shortcut.clone(), default_shortcut: default_shortcut.into(), shortcut_error: None,
             error: None, sample_rate: 0 };
         let service = Arc::new(Self { config: Mutex::new(config), status: Mutex::new(status), path,
@@ -93,16 +93,19 @@ impl AudioRelayService {
     }
     fn change_enabled(&self, enabled: bool) -> Result<RelayStatus, String> {
         if enabled && self.config.lock().unwrap().device.is_none() {
-            let phones = self.app.state::<crate::features::synapse::SynapseDiscoveryService>().get_devices()
-                .into_iter().filter(|d| d.capabilities.iter().any(|c| c == CAPABILITY)).collect::<Vec<_>>();
-            if phones.len() > 1 { return Err("Hay varios teléfonos. Elige uno en el Ecualizador.".into()); }
-            let phone = phones.first().ok_or("No hay un teléfono disponible. Abre Super Galería con Synapse activo en la misma red.")?;
-            self.remember_synapse(&phone.ip_address)?;
+            let usb_connected = ensure_adb_usb_forward(PORT) && self.remember_synapse("127.0.0.1").is_ok();
+            if !usb_connected {
+                let phones = self.app.state::<crate::features::synapse::SynapseDiscoveryService>().get_devices()
+                    .into_iter().filter(|d| d.capabilities.iter().any(|c| c == CAPABILITY)).collect::<Vec<_>>();
+                if phones.len() > 1 { return Err("Hay varios teléfonos. Elige uno en el Ecualizador.".into()); }
+                let phone = phones.first().ok_or("No hay un teléfono disponible. Conecta el teléfono por USB o abre Super Galería con Synapse activo en la misma red.")?;
+                self.remember_synapse(&phone.ip_address)?;
+            }
         }
         let was_enabled = self.enabled.swap(enabled, Ordering::SeqCst);
         if was_enabled != enabled { self.generation.fetch_add(1, Ordering::SeqCst); self.close_socket(); }
         if was_enabled == enabled { return Ok(self.status()); }
-        { let mut status = self.status.lock().unwrap(); status.enabled = enabled; status.connection = if enabled {"connecting"} else {"off"}.into(); status.error = None; status.sample_rate = 0; }
+        { let mut status = self.status.lock().unwrap(); status.enabled = enabled; status.connection = if enabled {"connecting"} else {"off"}.into(); if !enabled { status.transport = "off".into(); } status.error = None; status.sample_rate = 0; }
         self.emit(); Ok(self.status())
     }
     pub fn toggle(&self) -> Result<RelayStatus, String> {
@@ -190,19 +193,31 @@ impl AudioRelayService {
     fn stream(&self, generation: u64) -> Result<(), StreamError> {
         let config = self.config.lock().unwrap().clone();
         let mut device = config.device.ok_or(StreamError::Auth)?;
-        // Discovery may change the address, never the pinned identity.
-        let mut addresses = vec![device.address.clone()];
+        // Priorizar enlace USB (adb forward) si el teléfono está conectado por cable; si no, usar red local.
+        let mut addresses = Vec::new();
+        if ensure_adb_usb_forward(PORT) {
+            addresses.push("127.0.0.1".to_string());
+        }
+        if !device.address.is_empty() && !addresses.contains(&device.address) {
+            addresses.push(device.address.clone());
+        }
         if let Some(discovery) = self.app.try_state::<crate::features::synapse::SynapseDiscoveryService>() {
             for node in discovery.get_devices().iter().filter(|d| d.capabilities.iter().any(|c| c == CAPABILITY)) {
                 if !addresses.contains(&node.ip_address) { addresses.push(node.ip_address.clone()); }
             }
         }
         let mut connected = None;
+        let mut active_transport = "wifi";
         let mut connection_error = "No se encontró el receptor".to_string();
         for address in addresses.into_iter().take(8) {
             if generation != self.generation.load(Ordering::SeqCst) { return Ok(()); }
             match connect(&address, Some(&device.fingerprint)) {
-                Ok(stream) => { device.address = address; connected = Some(stream); break; }
+                Ok(stream) => {
+                    active_transport = if address == "127.0.0.1" { "usb" } else { "wifi" };
+                    if address != "127.0.0.1" { device.address = address; }
+                    connected = Some(stream);
+                    break;
+                }
                 Err(error) => connection_error = error,
             }
         }
@@ -226,7 +241,11 @@ impl AudioRelayService {
                     saved.address = device.address.clone();
                 }
             }
-            self.status.lock().unwrap().device = Some(device);
+            {
+                let mut status = self.status.lock().unwrap();
+                status.device = Some(device);
+                status.transport = active_transport.into();
+            }
             if changed_address { let _ = self.save(); }
         }
         self.phase(generation, "connected", None, 0);
@@ -293,7 +312,7 @@ impl AudioRelayService {
 enum StreamError { Stopped, Auth, Retry(String) }
 fn register(app: &AppHandle, shortcut: &str) -> Result<(), String> {
     use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
-    if matches!(shortcut.to_ascii_lowercase().as_str(), "ctrl+shift+alt+p" | "ctrl+shift+alt+o") { return Err("Esa combinación ya está reservada".into()); }
+    if matches!(shortcut.to_ascii_lowercase().as_str(), "ctrl+shift+alt+p" | "ctrl+shift+alt+o" | "ctrl+shift+alt+b") { return Err("Esa combinación ya está reservada".into()); }
     let held = Arc::new(AtomicBool::new(false));
     app.global_shortcut().on_shortcut(shortcut, move |app, _, event| {
         if event.state() == ShortcutState::Released { held.store(false, Ordering::Relaxed); return; }
@@ -335,6 +354,37 @@ fn show_shortcut_feedback(app: &AppHandle, result: &Result<RelayStatus, String>)
     }
     let (title, body) = shortcut_feedback(result);
     toast::show(app, if result.is_err() { body } else { format!("🔊 {title}") });
+}
+
+fn ensure_adb_usb_forward(port: u16) -> bool {
+    let mut devices_cmd = std::process::Command::new("adb");
+    devices_cmd.arg("devices");
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        devices_cmd.creation_flags(0x08000000);
+    }
+    let Ok(output) = devices_cmd.output() else { return false; };
+    if !output.status.success() { return false; }
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let has_usb_device = stdout
+        .lines()
+        .skip(1)
+        .any(|line| {
+            let mut parts = line.split_whitespace();
+            matches!((parts.next(), parts.next()), (Some(_), Some("device")))
+        });
+    if !has_usb_device { return false; }
+
+    let spec = format!("tcp:{port}");
+    let mut fwd_cmd = std::process::Command::new("adb");
+    fwd_cmd.args(["forward", &spec, &spec]);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        fwd_cmd.creation_flags(0x08000000);
+    }
+    fwd_cmd.status().map(|s| s.success()).unwrap_or(false)
 }
 
 fn local_tcp(address: &str) -> Result<TcpStream, String> {
@@ -418,7 +468,7 @@ mod tests {
     use super::*;
     #[test]
     fn shortcut_feedback_distinguishes_activation_connection_stop_and_error() {
-        let mut status = RelayStatus { enabled: true, connection: "connecting".into(), device: None, volume: 1.0,
+        let mut status = RelayStatus { enabled: true, connection: "connecting".into(), transport: "off".into(), device: None, volume: 1.0,
             capture_device_id: None, shortcut: DEFAULT_SHORTCUT.into(), default_shortcut: DEFAULT_SHORTCUT.into(),
             shortcut_error: None, error: None, sample_rate: 0 };
         let (title, body) = shortcut_feedback(&Ok(status.clone()));

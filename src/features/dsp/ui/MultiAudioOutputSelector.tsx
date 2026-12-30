@@ -96,7 +96,13 @@ export function MultiAudioOutputSelector() {
                   onChange={() => changeSelection(endpoint.id)}
                 />
                 <span>{endpoint.name}</span>
-                {isPrimary && <small>Principal</small>}
+                {isPrimary && (
+                  <small>
+                    {dsp.outputLock.locked && endpoint.id === dsp.outputLock.deviceId
+                      ? "Principal · Bloqueada"
+                      : "Principal"}
+                  </small>
+                )}
               </label>
               {selected.has(endpoint.id) && (
                 <>

@@ -10,6 +10,7 @@ import type { ThemeMode, AccentColorId, BackgroundVariantId } from "../useTheme"
 import { ACCENT_COLORS, getBackgroundVariants } from "../useTheme";
 import {
   useSystemSettings,
+  type BentoGridDensity,
   type QuickLookShortcutMode,
   type SidebarDensity,
 } from "../useSystemSettings";
@@ -73,6 +74,17 @@ const SIDEBAR_DENSITY_OPTIONS: {
   { id: "comfortable", label: "Cómoda", badge: "46px" },
 ];
 
+const BENTO_DENSITY_OPTIONS: {
+  id: BentoGridDensity;
+  label: string;
+  badge: string;
+  cells: number;
+}[] = [
+  { id: "standard", label: "Estándar", badge: "12 col.", cells: 3 },
+  { id: "intermediate", label: "Intermedia", badge: "16 col.", cells: 4 },
+  { id: "wide", label: "Amplia", badge: "20 col.", cells: 5 },
+];
+
 const SHORTCUTS: { id: QuickLookShortcutMode; label: string; keyBadge: string }[] = [
   { id: "space", label: "Espacio", keyBadge: "Espacio" },
   { id: "alt_space", label: "Alt + Espacio", keyBadge: "Alt + Espacio" },
@@ -111,26 +123,32 @@ export function AppSettings({
 
   const {
     quickLookShortcut,
+    quickLookWrapNavigation,
     autostart,
     minimizeToTray,
     confirmDeletion,
     progressBarStyle,
     sidebarDensity,
+    bentoGridDensity,
     auroraLyricsEnabled,
     auroraWallpapersEnabled,
     setQuickLookShortcut,
+    setQuickLookWrapNavigation,
     setAutostart,
     setMinimizeToTray,
     setConfirmDeletion,
     setProgressBarStyle,
     setSidebarDensity,
+    setBentoGridDensity,
     setAuroraLyricsEnabled,
     setAuroraWallpapersEnabled,
     systemDropZoneEnabled,
     systemDropZoneHideInFullscreen,
+    systemDropZoneMusicStripEffect,
     systemDropZoneFolder,
     setSystemDropZoneEnabled,
     setSystemDropZoneHideInFullscreen,
+    setSystemDropZoneMusicStripEffect,
     setSystemDropZoneFolder,
   } = useSystemSettings();
 
@@ -262,48 +280,6 @@ export function AppSettings({
                   </div>
                 </div>
 
-                {/* Previsualización Rápida (Quick Look) */}
-                <div className="settings-card">
-                  <div className="settings-card-header-row">
-                    <div>
-                      <h3>Previsualización Rápida</h3>
-                      <p>
-                        Vista previa inmediata en el Explorador o Escritorio sin abrir Prisma completo.
-                      </p>
-                    </div>
-                    <label className="toggle-switch">
-                      <input
-                        type="checkbox"
-                        checked={isQuickLookActive}
-                        onChange={(e) => setQuickLookShortcut(e.target.checked ? "space" : "disabled")}
-                        aria-label="Activar Quick Look"
-                      />
-                      <span className="toggle-slider" />
-                    </label>
-                  </div>
-
-                  {isQuickLookActive && (
-                    <div className="quicklook-config-section">
-                      <h4 className="settings-subheading">Atajo para Quick Look</h4>
-                      <div className="shortcut-options-grid">
-                        {SHORTCUTS.map(({ id, label, keyBadge }) => (
-                          <button
-                            key={id}
-                            className={`shortcut-card${quickLookShortcut === id ? " is-selected" : ""}`}
-                            onClick={() => setQuickLookShortcut(id)}
-                            aria-pressed={quickLookShortcut === id}
-                            title={`Atajo: ${label}`}
-                            type="button"
-                          >
-                            <kbd className="shortcut-kbd">{keyBadge}</kbd>
-                            <strong>{label}</strong>
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-                  )}
-                </div>
-
                 {/* Densidad de la Barra Lateral */}
                 <div className="settings-card">
                   <h3>Densidad de la Barra Lateral</h3>
@@ -322,6 +298,39 @@ export function AppSettings({
                           <div className="density-preview-bar bar-1" />
                           <div className="density-preview-bar bar-2" />
                           <div className="density-preview-bar bar-3" />
+                        </div>
+                        <div className="density-card-info">
+                          <div className="density-card-header">
+                            <strong>{label}</strong>
+                            <span className="density-badge">{badge}</span>
+                          </div>
+                        </div>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Cuadrícula Bento */}
+                <div className="settings-card">
+                  <h3>Cuadrícula Bento</h3>
+                  <p>Elige cuántas columnas mostrar por fila en Imágenes y Wallpapers.</p>
+                  <div className="bento-density-options-grid">
+                    {BENTO_DENSITY_OPTIONS.map(({ id, label, badge, cells }) => (
+                      <button
+                        key={id}
+                        className={`density-card${bentoGridDensity === id ? " is-selected" : ""}`}
+                        onClick={() => setBentoGridDensity(id)}
+                        aria-pressed={bentoGridDensity === id}
+                        type="button"
+                        title={`${label} · ${badge}`}
+                      >
+                        <div className={`bento-density-preview bento-preview-${id}`}>
+                          {Array.from({ length: cells }).map((_, idx) => (
+                            <span
+                              key={idx}
+                              className={`bento-preview-tile${idx === 1 ? " is-accent" : ""}`}
+                            />
+                          ))}
                         </div>
                         <div className="density-card-info">
                           <div className="density-card-header">
@@ -466,8 +475,68 @@ export function AppSettings({
 
               </div>
 
-              {/* ── Columna 3: Flyout de Escritorio ── */}
+              {/* ── Columna 3: Quick Look y Flyout de Escritorio ── */}
               <div className="settings-column">
+                {/* Previsualización Rápida (Quick Look) */}
+                <div className="settings-card">
+                  <div className="settings-card-header-row">
+                    <div>
+                      <h3>Previsualización Rápida</h3>
+                      <p>
+                        Vista previa inmediata en el Explorador o Escritorio sin abrir Prisma completo.
+                      </p>
+                    </div>
+                    <label className="toggle-switch">
+                      <input
+                        type="checkbox"
+                        checked={isQuickLookActive}
+                        onChange={(e) => setQuickLookShortcut(e.target.checked ? "space" : "disabled")}
+                        aria-label="Activar Quick Look"
+                      />
+                      <span className="toggle-slider" />
+                    </label>
+                  </div>
+
+                  {isQuickLookActive && (
+                    <div className="quicklook-config-section">
+                      <h4 className="settings-subheading">Atajo para Quick Look</h4>
+                      <div className="shortcut-options-grid">
+                        {SHORTCUTS.map(({ id, label, keyBadge }) => (
+                          <button
+                            key={id}
+                            className={`shortcut-card${quickLookShortcut === id ? " is-selected" : ""}`}
+                            onClick={() => setQuickLookShortcut(id)}
+                            aria-pressed={quickLookShortcut === id}
+                            title={`Atajo: ${label}`}
+                            type="button"
+                          >
+                            <kbd className="shortcut-kbd">{keyBadge}</kbd>
+                            <strong>{label}</strong>
+                          </button>
+                        ))}
+                      </div>
+
+                      <div className="system-toggles-list quicklook-extra-toggles">
+                        <div className="system-toggle-item">
+                          <div className="system-toggle-info">
+                            <strong>Navegación circular</strong>
+                            <p>Al llegar al final con las flechas, volver automáticamente al inicio.</p>
+                          </div>
+                          <label className="toggle-switch">
+                            <input
+                              type="checkbox"
+                              checked={quickLookWrapNavigation}
+                              onChange={(e) => setQuickLookWrapNavigation(e.target.checked)}
+                              aria-label="Activar navegación circular en Quick Look"
+                            />
+                            <span className="toggle-slider" />
+                          </label>
+                        </div>
+                      </div>
+                    </div>
+                  )}
+                </div>
+
                 {/* Flyout de Escritorio */}
                 <div className="settings-card">
                   <div className="settings-card-header-row">
@@ -667,6 +736,23 @@ export function AppSettings({
                             disabled={!systemDropZoneEnabled}
                             onChange={(e) => setSystemDropZoneHideInFullscreen(e.target.checked)}
                             aria-label="Ocultar la barra superior Synapse en pantalla completa"
+                          />
+                          <span className="toggle-slider" />
+                        </label>
+                      </div>
+
+                      <div className={`system-toggle-item${!systemDropZoneEnabled ? " is-disabled" : ""}`}>
+                        <div className="system-toggle-info">
+                          <strong>Efecto de música en la barra</strong>
+                          <p>Muestra puntitos animados con fondo transparente al sonar música (colores de carátula en Prisma o tema de la app en música externa).</p>
+                        </div>
+                        <label className="toggle-switch">
+                          <input
+                            type="checkbox"
+                            checked={systemDropZoneMusicStripEffect}
+                            disabled={!systemDropZoneEnabled}
+                            onChange={(e) => setSystemDropZoneMusicStripEffect(e.target.checked)}
+                            aria-label="Activar efecto de música en la barra superior Synapse"
                           />
                           <span className="toggle-slider" />
                         </label>

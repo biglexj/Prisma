@@ -719,7 +719,7 @@ export function ImageViewer({
         event.stopPropagation();
         closeViewer();
       } else if (
-        (event.shiftKey && event.key.toLowerCase() === "b") ||
+        (event.shiftKey && !event.ctrlKey && !event.altKey && !event.metaKey && event.key.toLowerCase() === "b") ||
         (event.key.toLowerCase() === "h" && !event.ctrlKey && !event.altKey && !event.metaKey)
       ) {
         event.preventDefault();

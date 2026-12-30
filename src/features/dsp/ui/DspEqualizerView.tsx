@@ -2,6 +2,7 @@ import React, { useEffect, useId, useMemo, useRef, useState } from "react";
 import { EQ_BAND_RANGES, EQ_FREQUENCIES, type DspEffectsConfig } from "../model/types";
 import { useDsp } from "../DspContext";
 import { Icon } from "../../../shared/ui/Icon";
+import { AudioOutputSelector } from "./AudioOutputSelector";
 import { MultiAudioOutputSelector } from "./MultiAudioOutputSelector";
 import { MobileAudioOutputSelector } from "./MobileAudioOutputSelector";
 import "./dsp-equalizer.css";
@@ -471,47 +472,16 @@ export function DspEqualizerView({ isModal = false, onClose, isPlaying = false }
             </div>
 
             {/* Selector de Dispositivo de Salida de Audio */}
-            <div className="dsp-dropdown-container">
-              <button
-                className="dsp-dropdown-trigger dsp-device-trigger"
-                onClick={() => {
-                  setIsDeviceMenuOpen((prev) => !prev);
-                  setIsPresetMenuOpen(false);
-                }}
-                type="button"
-              >
-                <Icon name="volume" />
-                <span className="dsp-dropdown-label dsp-device-label">
-                  {activeEndpoint ? activeEndpoint.name : "Dispositivo de salida"}
-                </span>
-                <Icon name="chevronDown" />
-              </button>
-
-              {isDeviceMenuOpen && (
-                <div className="dsp-dropdown-menu dsp-device-menu">
-                  <div className="dsp-dropdown-header">Escuchar por (Salida)</div>
-                  <div className="dsp-dropdown-list">
-                    {displayEndpoints.map((ep) => {
-                      const isSelected = ep.name === activeEndpoint?.name || ep.id === activeEndpoint?.id;
-                      return (
-                        <button
-                          className={`dsp-dropdown-item ${isSelected ? "active" : ""}`}
-                          key={ep.id}
-                          onClick={() => {
-                            void dsp.selectAudioDevice(ep.name, ep.id);
-                            setIsDeviceMenuOpen(false);
-                          }}
-                          type="button"
-                        >
-                          <span className="dsp-device-item-name">{ep.name}</span>
-                          {isSelected && <span className="dsp-check-badge">✓</span>}
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-              )}
-            </div>
+            <AudioOutputSelector
+              displayEndpoints={displayEndpoints}
+              activeEndpoint={activeEndpoint}
+              isOpen={isDeviceMenuOpen}
+              onToggleOpen={() => {
+                setIsDeviceMenuOpen((prev) => !prev);
+                setIsPresetMenuOpen(false);
+              }}
+              onClose={() => setIsDeviceMenuOpen(false)}
+            />
             <MultiAudioOutputSelector />
             <MobileAudioOutputSelector />
           </div>

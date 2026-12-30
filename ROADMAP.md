@@ -68,6 +68,12 @@ Ideas de evolución registradas el 1 de octubre de 2026 para el uso personal de 
 
 ## 🟢 Completado
 
+- [x] **v2.0.4 — 2026-12-30**
+  - **Fondos Vivos**: dimensiones y escala DPI correctas en pantallas clonadas/multimonitor, espera real al desbloqueo de sesión de Windows y corrección del interbloqueo (deadlock AB-BA) del hilo monitor.
+  - **Quick Look**: soporte integrado para RustyFiles (`state_api` con clase `GPUI::Window` y pipe `QuickLook.App.Pipe`), navegación circular opcional, HTML completo sin recorte a 32 KB y cabecera/tooltips refinados.
+  - **Audio y DSP**: selector de salida con bloqueo por atajo local/global (`Ctrl+Mayús+B` / `Ctrl+Mayús+Alt+B`) y prioridad USB con respaldo Wi-Fi para audio al teléfono.
+  - **Synapse, Capturas y Configuración**: destinos orbitales a herramientas del ecosistema, menú contextual en el capturador de pantalla, densidad de cuadrícula Bento configurable y escala corregida del diálogo de salida del instalador.
+
 - [x] **v2.0.2 — 2026-11-02**
   - **Aportes y Servicio de Letras con Identidad**:
     - Aportes de letras con auditoría e historial por identidad activa (sin degradación silenciosa a anónimo).

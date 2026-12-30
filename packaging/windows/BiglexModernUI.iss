@@ -538,7 +538,8 @@ function ModernConfirmExit(Finished: Boolean): Boolean;
 var MessageLabel: TNewStaticText; Mark: TBitmapImage; C: TCanvas;
 begin
   ModernExitAccepted := False;
-  ModernExitForm := CreateCustomForm(ScaleX(400), ScaleY(196), False, True);
+  { CreateCustomForm ya aplica ScaleX/ScaleY; KeepSizeX/Y evitan crecer con WizardSizePercent. }
+  ModernExitForm := CreateCustomForm(400, 196, True, True);
   try
     ModernExitForm.Caption := 'Salir de la instalación';
     ModernExitForm.StyleElements := [];

@@ -75,27 +75,36 @@ pub fn custom_libraries_remove_excluded_folder(
 }
 
 #[tauri::command]
-pub fn custom_libraries_get_folders(
+pub async fn custom_libraries_get_folders(
     state: State<'_, CustomLibrariesState>,
     id: String,
 ) -> Result<Vec<CustomLibraryFolderSource>, String> {
-    Ok(state.get_folders_with_counts(&id))
+    let state = state.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || state.get_folders_with_counts(&id))
+        .await
+        .map_err(|e| format!("Error al leer carpetas de biblioteca: {e}"))
 }
 
 #[tauri::command]
-pub fn custom_libraries_get_excluded_folders(
+pub async fn custom_libraries_get_excluded_folders(
     state: State<'_, CustomLibrariesState>,
     id: String,
 ) -> Result<Vec<CustomLibraryFolderSource>, String> {
-    Ok(state.get_excluded_folders_with_counts(&id))
+    let state = state.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || state.get_excluded_folders_with_counts(&id))
+        .await
+        .map_err(|e| format!("Error al leer carpetas ocultas de biblioteca: {e}"))
 }
 
 #[tauri::command]
-pub fn custom_libraries_scan_items(
+pub async fn custom_libraries_scan_items(
     state: State<'_, CustomLibrariesState>,
     id: String,
 ) -> Result<Vec<CustomLibraryItem>, String> {
-    Ok(state.scan_items(&id))
+    let state = state.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || state.scan_items(&id))
+        .await
+        .map_err(|e| format!("Error al escanear biblioteca modular: {e}"))
 }
 
 #[tauri::command]

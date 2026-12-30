@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { isTauri } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
 import {
   DEFAULT_PRESETS,
   EQ_FREQUENCIES,
@@ -8,6 +10,7 @@ import {
   type DspEffectsConfig,
   type DspPreset,
   type GlobalPassthruStatus,
+  type OutputLockConfig,
 } from "./model/types";
 import { selectAudioOutput } from "./selectAudioOutput";
 import { playbackAudioRoute } from "./playbackAudioRoute";
@@ -24,6 +27,31 @@ const STORAGE_KEY_GLOBAL_ENABLED = "prisma_dsp_global_passthru_enabled";
 const STORAGE_KEY_CAPTURE_DEVICE = "prisma_dsp_capture_device";
 const STORAGE_KEY_RENDER_DEVICE = "prisma_dsp_render_device";
 const STORAGE_KEY_NORMALIZATION = "prisma_dsp_volume_normalization";
+const STORAGE_KEY_OUTPUT_LOCK = "prisma_dsp_output_lock";
+
+const EMPTY_OUTPUT_LOCK: OutputLockConfig = {
+  locked: false,
+  deviceId: null,
+  deviceName: null,
+};
+
+function readSavedOutputLock(): OutputLockConfig {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY_OUTPUT_LOCK);
+    if (!raw) return EMPTY_OUTPUT_LOCK;
+    const parsed = JSON.parse(raw);
+    if (parsed && typeof parsed.locked === "boolean") {
+      return {
+        locked: parsed.locked,
+        deviceId: typeof parsed.deviceId === "string" && parsed.deviceId.trim() ? parsed.deviceId : null,
+        deviceName: typeof parsed.deviceName === "string" && parsed.deviceName.trim() ? parsed.deviceName : null,
+      };
+    }
+  } catch {
+    /* Preferir desbloqueado ante datos locales corruptos. */
+  }
+  return EMPTY_OUTPUT_LOCK;
+}
 
 const PRISMA_PRESET = DEFAULT_PRESETS[0];
 
@@ -120,7 +148,24 @@ export function useDspController() {
   });
   const [isGlobalLoading, setIsGlobalLoading] = useState<boolean>(false);
   const [globalError, setGlobalError] = useState<string | null>(null);
+  const [outputLock, setOutputLockState] = useState<OutputLockConfig>(readSavedOutputLock);
+  const [outputLockShortcutError, setOutputLockShortcutError] = useState<string | null>(null);
+  const [outputLockError, setOutputLockError] = useState<string | null>(null);
+  const outputLockRef = useRef(outputLock);
+  outputLockRef.current = outputLock;
+  const audioEndpointsRef = useRef(audioEndpoints);
+  audioEndpointsRef.current = audioEndpoints;
   const multiOutput = useMultiAudioOutput(audioEndpoints, selectedRenderDeviceId);
+
+  const persistOutputLock = useCallback((next: OutputLockConfig) => {
+    outputLockRef.current = next;
+    setOutputLockState(next);
+    try {
+      localStorage.setItem(STORAGE_KEY_OUTPUT_LOCK, JSON.stringify(next));
+    } catch {
+      /* Ignorar fallos de almacenamiento local. */
+    }
+  }, []);
 
   const allPresets: DspPreset[] = [...DEFAULT_PRESETS, ...customPresets];
   const syncTimeoutRef = useRef<number | null>(null);
@@ -180,14 +225,91 @@ export function useDspController() {
   const selectedOutputRef = useRef(selectedRenderDeviceId);
   selectedOutputRef.current = selectedRenderDeviceId;
   const applyAudioEndpoints = useCallback((endpoints: AudioEndpointInfo[]) => {
-    const chosen = selectAudioOutput(endpoints, previousEndpoints.current, selectedOutputRef.current, localStorage.getItem(STORAGE_KEY_RENDER_DEVICE));
+    const lock = outputLockRef.current;
+    const lockedId = lock.locked ? lock.deviceId : null;
+    const chosen = selectAudioOutput(
+      endpoints,
+      previousEndpoints.current,
+      selectedOutputRef.current,
+      localStorage.getItem(STORAGE_KEY_RENDER_DEVICE),
+      lockedId,
+    );
     previousEndpoints.current = new Set(endpoints.map((ep) => ep.id));
     setAudioEndpoints((previous) => JSON.stringify(previous) === JSON.stringify(endpoints) ? previous : endpoints);
     selectedOutputRef.current = chosen?.id ?? null;
     setSelectedRenderDeviceId(chosen?.id ?? null);
     setSelectedDevice(chosen?.name ?? "auto");
-    if (chosen) localStorage.setItem(STORAGE_KEY_RENDER_DEVICE, chosen.id);
+    if (chosen && (!lock.locked || chosen.id === lock.deviceId)) {
+      localStorage.setItem(STORAGE_KEY_RENDER_DEVICE, chosen.id);
+    }
   }, []);
+
+  const setOutputLock = useCallback(
+    async (locked: boolean, deviceId?: string | null, deviceName?: string | null): Promise<OutputLockConfig | null> => {
+      if (!isTauri()) {
+        const physical = audioEndpointsRef.current.filter((ep) => !ep.isVirtual && !/prisma audio|fxsound/i.test(ep.name));
+        if (!locked) {
+          persistOutputLock(EMPTY_OUTPUT_LOCK);
+          setOutputLockError(null);
+          return EMPTY_OUTPUT_LOCK;
+        }
+        const target =
+          (deviceId ? physical.find((ep) => ep.id === deviceId) : undefined)
+          ?? (selectedOutputRef.current ? physical.find((ep) => ep.id === selectedOutputRef.current) : undefined)
+          ?? physical.find((ep) => ep.isDefault)
+          ?? physical[0];
+        if (!target) {
+          setOutputLockError("No hay una salida de audio disponible para bloquear");
+          return null;
+        }
+        const next: OutputLockConfig = {
+          locked: true,
+          deviceId: target.id,
+          deviceName: deviceName ?? target.name,
+        };
+        persistOutputLock(next);
+        setOutputLockError(null);
+        return next;
+      }
+
+      try {
+        const targetId = deviceId ?? selectedOutputRef.current;
+        const next = await dspClient.setOutputLock(locked, targetId, deviceName ?? null, false);
+        persistOutputLock(next);
+        setOutputLockError(null);
+        if (audioEndpointsRef.current.length > 0) {
+          applyAudioEndpoints(audioEndpointsRef.current);
+        }
+        return next;
+      } catch (err) {
+        const message = typeof err === "string" ? err : "No se pudo cambiar el bloqueo de salida";
+        setOutputLockError(message);
+        console.warn("Error al cambiar el bloqueo de salida:", err);
+        return null;
+      }
+    },
+    [applyAudioEndpoints, persistOutputLock],
+  );
+
+  const toggleOutputLock = useCallback(async (): Promise<OutputLockConfig | null> => {
+    if (!isTauri()) {
+      return setOutputLock(!outputLockRef.current.locked);
+    }
+    try {
+      const next = await dspClient.toggleOutputLock();
+      persistOutputLock(next);
+      setOutputLockError(null);
+      if (audioEndpointsRef.current.length > 0) {
+        applyAudioEndpoints(audioEndpointsRef.current);
+      }
+      return next;
+    } catch (err) {
+      const message = typeof err === "string" ? err : "No se pudo alternar el bloqueo de salida";
+      setOutputLockError(message);
+      console.warn("Error al alternar el bloqueo de salida:", err);
+      return null;
+    }
+  }, [applyAudioEndpoints, persistOutputLock, setOutputLock]);
 
   // Cargar dispositivos de audio al inicio y sincronizar la salida física
   const refreshAudioDevices = useCallback(async () => {
@@ -220,6 +342,9 @@ export function useDspController() {
         if (resolvedId) {
           setSelectedRenderDeviceId(resolvedId);
           localStorage.setItem(STORAGE_KEY_RENDER_DEVICE, resolvedId);
+          if (outputLockRef.current.locked) {
+            void setOutputLock(true, resolvedId, resolvedName);
+          }
         }
 
         // The routing effect applies this choice through the active capture path.
@@ -227,7 +352,7 @@ export function useDspController() {
         console.error("Error al cambiar dispositivo de audio:", err);
       }
     },
-    [audioEndpoints, devices, globalPassthruEnabled, selectedCaptureDeviceId],
+    [audioEndpoints, setOutputLock],
   );
 
   const toggleEnabled = useCallback(() => {
@@ -335,19 +460,96 @@ export function useDspController() {
     }
   }, [applyAudioEndpoints]);
 
+  const lastAppliedRouteRef = useRef<{
+    mpvDevice?: string;
+    throughGlobalDsp?: boolean;
+    endpointId?: string;
+    endpointName?: string;
+  }>({});
+
+  useEffect(() => {
+    if (!isTauri()) return;
+    void dspClient.setCurrentOutput(selectedRenderDeviceId).catch(() => {});
+  }, [selectedRenderDeviceId]);
+
   useEffect(() => {
     const route = playbackAudioRoute(audioEndpoints, devices, selectedDevice, selectedRenderDeviceId,
       globalPassthruStatus?.isRunning ?? false, globalPassthruStatus?.activeCaptureDevice ?? null,
       mobileAudioOutput.status.enabled, mobileAudioOutput.status.captureDeviceId);
-    if (route.mpvDevice) void dspClient.setAudioDevice(route.mpvDevice, route.throughGlobalDsp)
-      .catch((error) => console.warn("No se pudo sincronizar la salida del reproductor:", error));
-    if (route.endpoint) {
+    const prev = lastAppliedRouteRef.current;
+    if (
+      route.mpvDevice &&
+      (prev.mpvDevice !== route.mpvDevice || prev.throughGlobalDsp !== route.throughGlobalDsp)
+    ) {
+      prev.mpvDevice = route.mpvDevice;
+      prev.throughGlobalDsp = route.throughGlobalDsp;
+      void dspClient.setAudioDevice(route.mpvDevice, route.throughGlobalDsp)
+        .catch((error) => console.warn("No se pudo sincronizar la salida del reproductor:", error));
+    }
+    if (
+      route.endpoint &&
+      (prev.endpointId !== route.endpoint.id || prev.endpointName !== route.endpoint.name)
+    ) {
+      prev.endpointId = route.endpoint.id;
+      prev.endpointName = route.endpoint.name;
       window.dispatchEvent(new CustomEvent("prisma-audio-sink-change", {
         detail: { deviceName: route.endpoint.name, deviceId: route.endpoint.id },
       }));
     }
   }, [devices, selectedDevice, selectedRenderDeviceId, audioEndpoints, globalPassthruStatus?.isRunning,
     globalPassthruStatus?.activeCaptureDevice, mobileAudioOutput.status.enabled, mobileAudioOutput.status.captureDeviceId]);
+
+  const refreshAudioEndpointsRef = useRef(refreshAudioEndpoints);
+  refreshAudioEndpointsRef.current = refreshAudioEndpoints;
+
+  useEffect(() => {
+    if (!isTauri()) return;
+    let disposed = false;
+    const restore = async () => {
+      try {
+        const saved = readSavedOutputLock();
+        const next = await dspClient.setOutputLock(saved.locked, saved.deviceId, saved.deviceName, true);
+        if (!disposed) {
+          persistOutputLock(next);
+          setOutputLockError(null);
+        }
+      } catch (err) {
+        if (!disposed) {
+          const message = typeof err === "string" ? err : "No se pudo restaurar el bloqueo de salida";
+          setOutputLockError(message);
+        }
+      }
+      try {
+        const shortcutErr = await dspClient.getGlobalOutputLockShortcutError();
+        if (!disposed) setOutputLockShortcutError(shortcutErr);
+      } catch {
+        if (!disposed) setOutputLockShortcutError("No se pudo comprobar el atajo global.");
+      }
+    };
+    void restore();
+
+    const lockChangedListener = listen<OutputLockConfig>("prisma://output-lock-changed", (event) => {
+      if (disposed) return;
+      persistOutputLock(event.payload);
+      setOutputLockError(null);
+      if (audioEndpointsRef.current.length > 0) {
+        applyAudioEndpoints(audioEndpointsRef.current);
+      }
+    });
+    const lockErrorListener = listen<string>("prisma://output-lock-error", (event) => {
+      if (!disposed) setOutputLockError(event.payload);
+    });
+    const endpointsChangedListener = listen("prisma://audio-endpoints-changed", () => {
+      if (!disposed) void refreshAudioEndpointsRef.current();
+    });
+
+    return () => {
+      disposed = true;
+      void lockChangedListener.then((unlisten) => unlisten());
+      void lockErrorListener.then((unlisten) => unlisten());
+      void endpointsChangedListener.then((unlisten) => unlisten());
+    };
+  }, [applyAudioEndpoints, persistOutputLock]);
 
   // Sincronización automática periódica y por foco con Windows
   useEffect(() => {
@@ -493,5 +695,10 @@ export function useDspController() {
     setCaptureDevice,
     setRenderDevice,
     multiOutput,
+    outputLock,
+    outputLockShortcutError,
+    outputLockError,
+    toggleOutputLock,
+    setOutputLock,
   };
 }

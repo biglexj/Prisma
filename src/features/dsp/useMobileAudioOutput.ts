@@ -5,10 +5,11 @@ import { listen } from "@tauri-apps/api/event";
 export interface MobileAudioDevice { id: string; name: string; address: string; fingerprint: string }
 export interface MobileAudioStatus {
   enabled: boolean; connection: "off" | "connecting" | "connected" | "reconnecting";
+  transport?: "off" | "usb" | "wifi";
   device: MobileAudioDevice | null; volume: number; captureDeviceId: string | null;
   shortcut: string; defaultShortcut: string; shortcutError: string | null; error: string | null; sampleRate: number;
 }
-const INITIAL: MobileAudioStatus = { enabled: false, connection: "off", device: null, volume: 1,
+const INITIAL: MobileAudioStatus = { enabled: false, connection: "off", transport: "off", device: null, volume: 1,
   captureDeviceId: null, shortcut: "Ctrl+Shift+Alt+T", defaultShortcut: "Ctrl+Shift+Alt+T", shortcutError: null, error: null, sampleRate: 0 };
 
 export function useMobileAudioOutput() {

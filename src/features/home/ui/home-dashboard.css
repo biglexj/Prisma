@@ -43,10 +43,21 @@
   aspect-ratio: 1;
   justify-self: center;
   place-items: center;
-  border: 1px solid color-mix(in srgb, var(--primary) 22%, transparent);
+  border: 1px solid color-mix(in srgb, var(--primary) 26%, transparent);
   border-radius: 50%;
+  box-shadow:
+    0 0 28px color-mix(in srgb, var(--primary) 12%, transparent),
+    inset 0 0 24px color-mix(in srgb, var(--primary) 8%, transparent);
   /* Órbita tranquila: los orbes giran despacio alrededor del núcleo. */
-  animation: home-orbit-spin 28s linear infinite;
+  animation: home-orbit-spin 26s linear infinite;
+  transition: box-shadow 260ms ease, border-color 260ms ease;
+}
+
+.home-orbit:hover {
+  border-color: color-mix(in srgb, var(--primary) 48%, transparent);
+  box-shadow:
+    0 0 38px color-mix(in srgb, var(--primary) 24%, transparent),
+    inset 0 0 28px color-mix(in srgb, var(--primary) 14%, transparent);
 }
 
 .home-orbit::before,
@@ -57,19 +68,26 @@
   border-radius: inherit;
 }
 
-.home-orbit::before { inset: 15%; }
+.home-orbit::before {
+  inset: 15%;
+  border-style: dashed;
+  border-color: color-mix(in srgb, var(--primary) 34%, transparent);
+  animation: home-orbit-counter-spin 18s linear infinite;
+}
 .home-orbit::after {
   inset: 32%;
-  background: var(--primary-container);
-  animation: home-orbit-core-pulse 5s ease-in-out infinite;
+  background: radial-gradient(circle at 35% 35%, color-mix(in srgb, var(--primary) 28%, var(--primary-container)), var(--primary-container));
+  box-shadow: 0 0 22px color-mix(in srgb, var(--primary) 24%, transparent);
+  animation: home-orbit-core-pulse 4.5s ease-in-out infinite;
 }
 
 .home-orbit > svg {
   z-index: 2;
   width: 21%;
   color: var(--primary);
+  filter: drop-shadow(0 0 10px color-mix(in srgb, var(--primary) 35%, transparent));
   /* Contragiro para que el icono central se mantenga upright. */
-  animation: home-orbit-counter-spin 28s linear infinite;
+  animation: home-orbit-counter-spin 26s linear infinite;
 }
 
 @keyframes home-orbit-spin {
@@ -84,7 +102,7 @@
 
 @keyframes home-orbit-core-pulse {
   0%, 100% { transform: scale(1); opacity: 0.9; }
-  50% { transform: scale(1.06); opacity: 1; }
+  50% { transform: scale(1.08); opacity: 1; }
 }
 
 .home-orbit i {
@@ -94,13 +112,15 @@
   height: 15px;
   border-radius: 50%;
   background: var(--primary);
-  box-shadow: 0 6px 15px color-mix(in srgb, var(--primary) 35%, transparent);
+  box-shadow:
+    0 0 14px color-mix(in srgb, var(--primary) 55%, transparent),
+    0 6px 15px color-mix(in srgb, var(--primary) 35%, transparent);
 }
 
 .home-orbit i:nth-child(1), .home-orbit i:nth-child(2), .home-orbit i:nth-child(3) { top: 50%; left: 50%; right: auto; bottom: auto; transform: translate(-50%, -50%) rotate(var(--orb-angle)) translateY(calc(var(--home-orbit-size) * -.43)); }
 .home-orbit i:nth-child(1) { --orb-angle: 0deg; }
-.home-orbit i:nth-child(2) { --orb-angle: 120deg; background: var(--cyan); }
-.home-orbit i:nth-child(3) { --orb-angle: 240deg; background: var(--success); }
+.home-orbit i:nth-child(2) { --orb-angle: 120deg; background: var(--cyan); box-shadow: 0 0 14px color-mix(in srgb, var(--cyan) 55%, transparent), 0 6px 15px color-mix(in srgb, var(--cyan) 35%, transparent); }
+.home-orbit i:nth-child(3) { --orb-angle: 240deg; background: var(--success); box-shadow: 0 0 14px color-mix(in srgb, var(--success) 55%, transparent), 0 6px 15px color-mix(in srgb, var(--success) 35%, transparent); }
 
 .home-music-widget { width: min(100%, 260px); min-width: 0; justify-self: center; padding: 10px 14px; border: 1px solid var(--outline-variant); border-radius: 18px; background: color-mix(in srgb, var(--surface) 65%, transparent); }
 .home-music-visualizer { height: 52px; display: flex; align-items: flex-start; justify-content: center; gap: 4px; overflow: hidden; margin-bottom: 8px; }
@@ -207,10 +227,10 @@
   gap: clamp(8px, 1.2cqi, 16px);
   width: 100%;
   box-sizing: border-box;
-  padding: 8px 4px 18px;
+  padding: 0;
+  border-radius: 20px 20px 26px 26px;
   overflow-x: auto;
   overflow-y: hidden;
-  scroll-snap-type: x proximity;
   scrollbar-width: thin;
   scrollbar-color: var(--outline-variant) transparent;
 }
@@ -227,7 +247,6 @@
   cursor: pointer;
   text-align: left;
   transition: transform 0.18s cubic-bezier(0.34, 1.56, 0.64, 1), background-color 0.18s ease, box-shadow 0.18s ease;
-  scroll-snap-align: start;
   user-select: none;
 }
 
@@ -237,8 +256,8 @@
 
 .home-media-card:hover,
 .home-media-card:focus-visible {
-  transform: translateY(-2px);
   background: var(--state-hover-surface);
+  border-color: color-mix(in srgb, var(--primary) 35%, var(--outline-variant));
   box-shadow: var(--elevation-hover);
 }
 
@@ -441,13 +460,13 @@
 }
 
 .home-media-row.is-video-row {
-  grid-auto-columns: calc((100% - 3 * clamp(10px, 1.5cqi, 18px)) / 4);
-  gap: clamp(10px, 1.5cqi, 18px);
+  grid-auto-columns: calc((100% - 4 * clamp(8px, 1.2cqi, 16px)) / 5);
+  gap: clamp(8px, 1.2cqi, 16px);
 }
 
 .home-media-row.is-video-row .home-media-frame {
   aspect-ratio: 16 / 9;
-  border-radius: 16px;
+  border-radius: 14px;
 }
 
 @container preview-content (max-width: 980px) {
@@ -455,7 +474,7 @@
     grid-auto-columns: calc((100% - 3 * clamp(8px, 1.2cqi, 16px)) / 4);
   }
   .home-media-row.is-video-row {
-    grid-auto-columns: calc((100% - clamp(10px, 1.5cqi, 18px)) / 2);
+    grid-auto-columns: calc((100% - 2 * clamp(8px, 1.2cqi, 16px)) / 3);
   }
 }
 
@@ -465,7 +484,7 @@
   .home-orbit { position: relative; right: auto; bottom: auto; margin-top: 16px; opacity: 1; }
   .home-stat-row { grid-template-columns: repeat(2, 1fr); }
   .home-media-row { grid-auto-columns: calc((100% - 3 * clamp(8px, 1.2cqi, 16px)) / 4); }
-  .home-media-row.is-video-row { grid-auto-columns: calc((100% - clamp(10px, 1.5cqi, 18px)) / 2); }
+  .home-media-row.is-video-row { grid-auto-columns: calc((100% - clamp(8px, 1.2cqi, 16px)) / 2); }
 }
 
 @container preview-content (max-width: 480px) {

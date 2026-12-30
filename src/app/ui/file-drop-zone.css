@@ -1,4 +1,5 @@
-/* La región nativa dibuja el notch opaco, con el borde superior recto. */
+/* La región nativa dibuja el notch con el borde superior recto; el fondo es
+   transparente en reposo con música activa para que solo floten los puntos. */
 html.is-system-drop-zone,
 html.is-system-drop-zone body,
 html.is-system-drop-zone #root {
@@ -7,29 +8,35 @@ html.is-system-drop-zone #root {
   overflow: hidden;
   min-width: 0 !important;
   height: 100%;
-  background: var(--surface-container-high) !important;
+  background: transparent !important;
 }
 .vault-shelf { position: relative; display: flex; flex-direction: column; width: 100%; height: 100%; color: var(--on-surface); }
-.vault-strip { position: relative; overflow: hidden; display: block; flex: 0 0 3px; width: 100%; height: 3px; padding: 0; border: 0; background: var(--primary); cursor: pointer; }
-.vault-strip::after { content: ""; position: absolute; inset: 0; background: linear-gradient(90deg, transparent, var(--on-primary), transparent); opacity: 0; }
+.vault-strip { position: relative; overflow: hidden; display: flex; align-items: center; justify-content: space-evenly; flex: 0 0 3px; width: 100%; height: 3px; padding: 0 2px; box-sizing: border-box; border: 0; background: var(--primary); cursor: pointer; transition: background-color 180ms ease; }
+.vault-strip.is-music-playing { background: transparent; }
+.vault-shelf.is-open .vault-strip.is-music-playing { background: var(--surface-container-high); }
+.vault-strip-dot { display: block; width: 3px; height: 3px; border-radius: 50%; box-sizing: border-box; border: 0.75px solid color-mix(in srgb, var(--primary) 45%, transparent); background: transparent; animation: vault-dot-current 1.45s ease-in-out infinite; animation-delay: calc(var(--dot) * 85ms); }
+.vault-strip::after { content: ""; position: absolute; inset: 0; background: linear-gradient(90deg, transparent, var(--on-primary), transparent); opacity: 0; pointer-events: none; }
 .vault-shelf.is-busy .vault-strip::after { opacity: .65; animation: vault-activity 1100ms ease-in-out infinite; }
-/* El panel toma el alto de su contenido: la ventana se ajusta a él. */
-.vault-panel { flex: 0 0 auto; display: flex; flex-direction: column; padding: 10px 14px 12px; opacity: 0; transform: translateY(-10px); clip-path: inset(0 35% 100% round 0 0 20px 20px); pointer-events: none; transition: opacity 160ms ease, transform 220ms cubic-bezier(.2,0,0,1), clip-path 220ms cubic-bezier(.2,0,0,1); }
-.vault-shelf.is-revealed .vault-panel { opacity: 1; transform: translateY(0); clip-path: inset(0 0 0 round 0 0 20px 20px); pointer-events: auto; transition-duration: 200ms, 320ms, 320ms; }
+/* El panel toma el alto de su contenido y se despliega de forma circular desde el centro superior. */
+.vault-panel { flex: 0 0 auto; display: flex; flex-direction: column; padding: 10px 14px 12px; border-radius: 0 0 28px 28px; background: var(--surface-container-high); opacity: 0; transform: translateY(-8px) scale(0.96); transform-origin: top center; clip-path: circle(0% at 50% 0%); pointer-events: none; transition: opacity 180ms ease, transform 240ms cubic-bezier(.2,0,0,1), clip-path 260ms cubic-bezier(.22,1,.36,1); }
+.vault-shelf.is-revealed .vault-panel { opacity: 1; transform: translateY(0) scale(1); clip-path: circle(145% at 50% 0%); pointer-events: auto; transition-duration: 220ms, 340ms, 380ms; }
 .vault-shelf.is-revealed .vault-card { animation: vault-card-in 260ms cubic-bezier(.2,0,0,1) both; }
 .vault-shelf.is-revealed .vault-card:nth-child(2) { animation-delay: 25ms; }
 .vault-shelf.is-revealed .vault-card:nth-child(3) { animation-delay: 50ms; }
 .vault-shelf.is-revealed .vault-card:nth-child(4) { animation-delay: 75ms; }
 .vault-shelf.is-revealed .vault-card:nth-child(5) { animation-delay: 100ms; }
-/* La botonera de destinos solo aparece mientras arrastras: en reposo la fila
-   se pliega y no queda hueco arriba, el panel muestra solo los espacios. */
-.vault-destinations { display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); gap: 6px; max-height: 0; margin-bottom: 0; opacity: 0; overflow: hidden; pointer-events: none; }
-.vault-shelf.is-drag-over .vault-destinations { max-height: 150px; margin-bottom: 0; opacity: 1; overflow: visible; pointer-events: auto; animation: vault-destinations-in 200ms cubic-bezier(.16,1,.3,1); }
-.vault-destination { display: flex; align-items: center; justify-content: center; gap: 7px; min-height: 34px; border: 2px solid transparent; border-radius: 10px; background: var(--surface-container); color: var(--on-surface-variant); font: inherit; font-size: 12px; cursor: pointer; transition: background 160ms, border-color 160ms, color 160ms, opacity 160ms; }
-.vault-destination:hover, .vault-destination.is-target { background: var(--primary-container); color: var(--on-primary-container); border-color: var(--primary); }
-.vault-shelf.is-drag-over .vault-destination { min-height: 116px; flex-direction: column; gap: 10px; }
-.vault-shelf.is-drag-over .vault-destination:not(.is-target) { opacity: .68; }
-.vault-destination.is-target { font-weight: 700; }
+/* Cúpula orbital de destinos circulares al arrastrar un archivo o enlace. */
+.vault-shelf.is-drag-over .vault-panel { padding: 0; border-radius: 0 0 50% 50% / 0 0 100% 100%; background: radial-gradient(ellipse 92% 96% at 50% 0%, color-mix(in srgb, var(--primary) 16%, var(--surface-container-high)), var(--surface-container-high) 72%); }
+.vault-shelf.is-drag-over .vault-status { display: none; }
+.vault-orbit-stage { position: relative; width: 100%; overflow: hidden; }
+.vault-orbit-ring { position: absolute; left: 50%; top: 16px; width: 81%; height: 304px; transform: translate(-50%, -50%); border-radius: 50%; border: 1.5px dashed color-mix(in srgb, var(--primary) 42%, transparent); box-shadow: inset 0 -18px 42px color-mix(in srgb, var(--primary) 14%, transparent); pointer-events: none; }
+.vault-orbit-hub { position: absolute; left: 50%; top: 22px; transform: translateX(-50%); display: inline-flex; align-items: center; gap: 7px; padding: 6px 14px; border-radius: 999px; background: color-mix(in srgb, var(--surface-container) 92%, transparent); border: 1px solid color-mix(in srgb, var(--primary) 35%, var(--outline-variant)); font-size: 12px; color: var(--on-surface-variant); white-space: nowrap; pointer-events: none; }
+.vault-orbit-hub strong { color: var(--on-surface); font-weight: 700; }
+.vault-orbit-hub-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--primary); box-shadow: 0 0 8px var(--primary); }
+.vault-orbit-node { position: absolute; width: 68px; height: 68px; transform: translate(-50%, -50%) scale(0.94); border-radius: 50%; border: 1.5px solid color-mix(in srgb, var(--outline-variant) 85%, var(--primary)); background: color-mix(in srgb, var(--surface-container) 96%, transparent); color: var(--on-surface-variant); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; padding: 4px; font: inherit; font-size: 10px; font-weight: 600; cursor: pointer; box-shadow: 0 6px 18px rgba(0, 0, 0, 0.28); transition: transform 180ms cubic-bezier(.22,1,.36,1), background 160ms, border-color 160ms, color 160ms, box-shadow 180ms, opacity 160ms; animation: vault-orbit-pop 240ms cubic-bezier(.22,1,.36,1) both; }
+.vault-orbit-node:not(.is-target) { opacity: 0.78; }
+.vault-orbit-node:hover, .vault-orbit-node.is-target { opacity: 1; transform: translate(-50%, -50%) scale(1.14); background: var(--primary-container); color: var(--on-primary-container); border-color: var(--primary); box-shadow: 0 0 0 4px color-mix(in srgb, var(--primary) 24%, transparent), 0 10px 24px color-mix(in srgb, var(--primary) 35%, rgba(0, 0, 0, 0.4)); z-index: 2; font-weight: 700; }
+.vault-orbit-node span { max-width: 58px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; line-height: 1.1; }
 .vault-items { display: flex; flex-wrap: wrap; justify-content: center; gap: 7px; flex: 0 0 auto; }
 /* Mientras arrastras solo se ven los botones de destino: los elementos se ocultan. */
 .vault-shelf.is-drag-over .vault-items { display: none; }
@@ -57,9 +64,29 @@ html.is-system-drop-zone #root {
 .vault-card-actions button:hover, .vault-card-actions button[aria-pressed=true] { background: var(--primary-container); color: var(--on-primary-container); }
 .vault-empty { justify-content: center; border-style: dashed; background: transparent; color: var(--outline); cursor: default; }
 .vault-empty span { font-size: 11px; }
-.vault-status { flex: 0 0 auto; min-height: 24px; padding-top: 8px; font-size: 11px; line-height: 16px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--on-surface-variant); }
+.vault-radial-dock { display: flex; align-items: center; justify-content: center; gap: 8px; padding: 9px 6px 2px; flex: 0 0 auto; }
+.vault-radial-btn { display: inline-flex; align-items: center; gap: 6px; padding: 5px 12px; border-radius: 999px; border: 1px solid var(--outline-variant); background: var(--surface-container); color: var(--on-surface-variant); font: inherit; font-size: 11px; font-weight: 600; cursor: pointer; transition: transform 180ms cubic-bezier(.2,0,0,1), background 160ms, border-color 160ms, color 160ms, box-shadow 160ms; }
+.vault-radial-btn:nth-child(2) { transform: translateY(3px); }
+.vault-radial-btn:hover, .vault-radial-btn:focus-visible { background: var(--primary-container); color: var(--on-primary-container); border-color: var(--primary); box-shadow: 0 0 12px color-mix(in srgb, var(--primary) 32%, transparent); transform: translateY(-1px); }
+.vault-radial-btn:nth-child(2):hover, .vault-radial-btn:nth-child(2):focus-visible { transform: translateY(2px); }
+.vault-radial-btn.is-luna-choice { border-color: color-mix(in srgb, var(--primary) 55%, var(--outline-variant)); background: color-mix(in srgb, var(--primary-container) 70%, var(--surface-container)); color: var(--on-primary-container); transform: none; }
+.vault-radial-btn.is-luna-cancel { padding: 5px 8px; transform: none; }
+.vault-radial-btn.is-needs-url { opacity: 0.48; border-style: dashed; }
+.vault-radial-btn.is-needs-url:hover, .vault-radial-btn.is-needs-url:focus-visible { opacity: 0.78; box-shadow: none; }
+.vault-shelf.is-revealed .vault-radial-btn { animation: vault-radial-in 280ms cubic-bezier(.2,0,0,1) both; }
+.vault-shelf.is-revealed .vault-radial-btn:nth-child(1) { animation-delay: 60ms; }
+.vault-shelf.is-revealed .vault-radial-btn:nth-child(2) { animation-delay: 100ms; }
+.vault-shelf.is-revealed .vault-radial-btn:nth-child(3) { animation-delay: 140ms; }
+.vault-status { flex: 0 0 auto; min-height: 24px; padding-top: 8px; font-size: 11px; line-height: 16px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--on-surface-variant); text-align: center; }
 .vault-error { color: var(--error); }
 .vault-phone { flex: 0 0 auto; height: 158px; box-sizing: border-box; padding: 8px 12px; border-radius: 14px; background: var(--surface-container); overflow-y: auto; }
+.vault-upscaling { flex: 0 0 auto; display: flex; flex-direction: column; gap: 10px; padding: 14px 16px; border-radius: 14px; background: var(--surface-container); border: 1px solid color-mix(in srgb, var(--primary) 34%, var(--outline-variant)); }
+.vault-upscaling-head { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--on-surface); }
+.vault-upscaling-head svg { color: var(--primary); flex-shrink: 0; }
+.vault-upscaling-head span { margin-left: auto; max-width: 60%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; color: var(--on-surface-variant); }
+.vault-upscaling-bar { position: relative; width: 100%; height: 5px; border-radius: 999px; overflow: hidden; background: color-mix(in srgb, var(--primary) 16%, var(--surface-container-highest)); }
+.vault-upscaling-bar-fill { position: absolute; inset: 0 auto 0 0; width: 42%; border-radius: inherit; background: linear-gradient(90deg, transparent, var(--primary), var(--synapse-accent-soft, var(--primary))); animation: vault-upscale-sweep 1.25s cubic-bezier(.4,0,.2,1) infinite; }
+.vault-upscaling small { font-size: 11px; color: var(--on-surface-variant); }
 .vault-phone-heading { display: flex; align-items: center; gap: 8px; font-size: 13px; }
 .vault-phone-heading button { margin-left: auto; }
 .vault-phone p { margin: 8px 0; font-size: 12px; }
@@ -71,6 +98,9 @@ html.is-system-drop-zone #root {
 .vault-shelf button:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; }
 .vault-shelf button:disabled { opacity: .5; cursor: default; }
 @keyframes vault-card-in { from { opacity: 0; transform: translateY(-6px); } to { opacity: 1; transform: translateY(0); } }
+@keyframes vault-radial-in { from { opacity: 0; transform: scale(0.86) translateY(-4px); } to { opacity: 1; } }
 @keyframes vault-activity { from { transform: translateX(-100%); } to { transform: translateX(100%); } }
-@keyframes vault-destinations-in { from { opacity: 0; transform: translateY(-8px); } to { opacity: 1; transform: translateY(0); } }
+@keyframes vault-upscale-sweep { 0% { transform: translateX(-110%); } 100% { transform: translateX(260%); } }
+@keyframes vault-dot-current { 0%, 100% { background: transparent; border-color: color-mix(in srgb, var(--synapse-accent-soft, var(--primary)) 34%, transparent); opacity: 0.35; } 45% { background: var(--primary); border-color: var(--synapse-accent-soft, var(--primary)); opacity: 1; box-shadow: 0 0 5px var(--primary); } }
+@keyframes vault-orbit-pop { from { opacity: 0; transform: translate(-50%, -62%) scale(0.7); } to { opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .vault-panel, .vault-shelf *, .vault-strip::after { animation: none !important; transition: none !important; } }

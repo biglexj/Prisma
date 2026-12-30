@@ -65,6 +65,7 @@ export function mountComposition(root: HTMLElement, options: CompositionHostOpti
   const targetPointer = new THREE.Vector2(), pointer = new THREE.Vector2(), zeroPointer = new THREE.Vector2();
   const layerPointers = {ambient:new THREE.Vector2(),dynamic:new THREE.Vector2(),scene:new THREE.Vector2(),particles:new THREE.Vector2()};
   let overlaySignature = "";
+  let lastWidth = 0, lastHeight = 0, lastDpr = 0;
 
   const report = (error: unknown) => {
     const message = `No se pudo renderizar el efecto: ${String(error)}`;
@@ -99,6 +100,11 @@ export function mountComposition(root: HTMLElement, options: CompositionHostOpti
   }
   const resize = () => {
     const width = Math.max(root.clientWidth, 1), height = Math.max(root.clientHeight, 1);
+    const dpr = window.devicePixelRatio || 1;
+    lastWidth = width;
+    lastHeight = height;
+    lastDpr = dpr;
+    renderer.setPixelRatio(Math.min(dpr, 1.5));
     camera.aspect = width / height;
     camera.updateProjectionMatrix();
     renderer.setSize(width, height);
@@ -230,7 +236,12 @@ export function mountComposition(root: HTMLElement, options: CompositionHostOpti
   const refresh = async () => {
     if (disposed || polling) return;
     polling = true;
-    try { await apply(await invoke<CompositionConfig>("live_wallpaper_compositor_config_get")); }
+    try {
+      if (root.clientWidth !== lastWidth || root.clientHeight !== lastHeight || (window.devicePixelRatio || 1) !== lastDpr) {
+        resize();
+      }
+      await apply(await invoke<CompositionConfig>("live_wallpaper_compositor_config_get"));
+    }
     catch (error) { if (!disposed) report(error); }
     finally { polling = false; }
   };
@@ -257,7 +268,13 @@ export function mountComposition(root: HTMLElement, options: CompositionHostOpti
       if (!disposed) targetPointer.set(value[0], value[1]);
     }).catch(() => {}).finally(() => { pointerPolling = false; });
   }, 50);
+  const onVisibilityChange = () => {
+    if (!document.hidden) resize();
+  };
+  document.addEventListener("visibilitychange", onVisibilityChange);
   window.addEventListener("resize", resize);
+  const resizeObserver = typeof ResizeObserver !== "undefined" ? new ResizeObserver(() => resize()) : null;
+  resizeObserver?.observe(root);
   resize();
   void refresh();
   return { dispose() {
@@ -270,6 +287,8 @@ export function mountComposition(root: HTMLElement, options: CompositionHostOpti
     clearInterval(clickTimer);
     cancelAnimationFrame(raf);
     unlisten?.();
+    resizeObserver?.disconnect();
+    document.removeEventListener("visibilitychange", onVisibilityChange);
     window.removeEventListener("resize", resize);
     particle?.dispose();
     dynamicEffect?.dispose();

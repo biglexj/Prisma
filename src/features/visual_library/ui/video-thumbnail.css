@@ -27,15 +27,21 @@
   height: 100%;
   align-items: center;
   justify-content: center;
-  color: var(--on-surface-variant);
-  background: radial-gradient(circle at center, rgba(255, 255, 255, 0.06), transparent 70%);
-  opacity: 0.6;
+  color: var(--primary);
+  background:
+    radial-gradient(circle at 50% 42%, color-mix(in srgb, var(--primary) 16%, transparent), transparent 64%),
+    linear-gradient(145deg, var(--surface-container-high, rgba(255, 255, 255, 0.05)), var(--surface-container-lowest, rgba(0, 0, 0, 0.25)));
 }
 
 .video-thumbnail-fallback svg {
-  width: 36px;
-  height: 36px;
-  opacity: 0.6;
+  width: 28px;
+  height: 28px;
+  padding: 12px;
+  box-sizing: content-box;
+  border-radius: 16px;
+  background: color-mix(in srgb, var(--primary) 12%, var(--surface-container));
+  border: 1px solid color-mix(in srgb, var(--primary) 24%, var(--outline-variant));
+  opacity: 0.9;
 }
 
 .video-thumbnail-loading {

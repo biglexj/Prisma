@@ -10,6 +10,7 @@ pub struct MpvBackend {
     path: Option<String>,
     current_dsp: Option<DspConfig>,
     dsp_bypass: bool,
+    current_audio_device: Option<String>,
 }
 
 impl MpvBackend {
@@ -31,6 +32,7 @@ impl MpvBackend {
             path: None,
             current_dsp: None,
             dsp_bypass: false,
+            current_audio_device: None,
         })
     }
 
@@ -218,13 +220,20 @@ impl PlaybackBackend for MpvBackend {
     }
 
     fn set_audio_device(&mut self, device_name: &str) -> Result<(), String> {
+        if self.current_audio_device.as_deref() == Some(device_name) {
+            return Ok(());
+        }
         self.mpv
             .set_property("audio-device", device_name)
             .map_err(debug_error)?;
+        self.current_audio_device = Some(device_name.to_owned());
         Ok(())
     }
 
     fn set_dsp_bypass(&mut self, bypass: bool) -> Result<(), String> {
+        if self.dsp_bypass == bypass {
+            return Ok(());
+        }
         self.dsp_bypass = bypass;
         self.apply_dsp()
     }

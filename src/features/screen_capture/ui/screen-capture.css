@@ -1671,3 +1671,93 @@ html.is-capture-recorder, html.is-capture-recorder body, html.is-capture-recorde
 }
 
 .capture-format-options .snapshot-format-info small { overflow-wrap: anywhere; }
+
+/* ── Menú contextual propio del capturador (anticlic) ───────────────── */
+.capture-context-menu {
+  position: fixed;
+  z-index: 10050;
+  min-width: 224px;
+  padding: 6px;
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--surface-container-high, #1d1a22) 94%, transparent);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  border: 1px solid var(--outline-variant, rgba(255, 255, 255, 0.14));
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.45);
+  color: var(--on-surface, #f5f5f7);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  user-select: none;
+  pointer-events: auto;
+}
+
+.capture-context-group-label {
+  padding: 4px 10px 2px;
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--on-surface-variant, #a8a8b3);
+}
+
+.capture-context-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 7px 10px;
+  border: none;
+  border-radius: 9px;
+  background: transparent;
+  color: inherit;
+  font-size: 0.82rem;
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+
+.capture-context-item:hover:not(:disabled) {
+  background: var(--state-hover-surface, rgba(255, 255, 255, 0.08));
+}
+
+.capture-context-item.is-active {
+  background: color-mix(in srgb, var(--primary) 18%, transparent);
+  color: var(--primary);
+  font-weight: 650;
+}
+
+.capture-context-item.is-primary {
+  color: var(--primary);
+  font-weight: 650;
+}
+
+.capture-context-item.is-danger:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--error, #ef4444) 16%, transparent);
+  color: var(--error, #ef4444);
+}
+
+.capture-context-item:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.capture-context-item span {
+  flex: 1;
+}
+
+.capture-context-item kbd {
+  font-family: inherit;
+  font-size: 0.7rem;
+  padding: 2px 6px;
+  border-radius: 5px;
+  background: color-mix(in srgb, var(--on-surface) 8%, transparent);
+  color: var(--on-surface-variant, #a8a8b3);
+}
+
+.capture-context-sep {
+  height: 1px;
+  margin: 4px 6px;
+  background: var(--outline-variant, rgba(255, 255, 255, 0.1));
+}

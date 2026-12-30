@@ -64,47 +64,12 @@ const TOOL_DEFINITIONS: ToolItemDef[] = [
     tags: ["Vídeo", "Multicarpeta", "Escritorio Windows", "Sin Wallpaper Engine"],
     category: "native",
   },
-
-  // ── Herramientas de Aurora Synapse / Ecosistema ──
-  {
-    key: "luna_fetch",
-    label: "Luna Fetch",
-    icon: "download",
-    description: "Descarga de medios, audio y vídeo desde enlaces y plataformas web mediante el cliente Luna Fetch.",
-    tags: ["Descargas Web", "YouTube", "Direct Download"],
-    category: "ecosystem",
-  },
-  {
-    key: "gallery_dl",
-    label: "Gallery-DL",
-    icon: "layers",
-    description: "Extracción y descarga automatizada de álbumes completos y galerías de imágenes desde la web.",
-    tags: ["Galerías Web", "Manga / Arte", "Extracción por Lotes"],
-    category: "ecosystem",
-  },
-  {
-    key: "prisma_upscaler",
-    label: "Prisma Upscaler",
-    icon: "expand",
-    description: "Super-resolución neuronal de imágenes (2x, 4x) y aumento a ultra alta definición con IA acelerada por GPU.",
-    tags: ["Super-Resolución", "IA NCNN Vulkan", "Aumento 4K", "RealESRGAN"],
-    category: "ecosystem",
-  },
-  {
-    key: "wallpapers",
-    label: "Wallpapers",
-    icon: "sparkles",
-    description: "Catálogo oficial en la nube de fondos de pantalla de alta resolución del ecosistema Aurora.",
-    tags: ["Fondos 4K", "Servicio Oficial", "Descarga Directa"],
-    category: "ecosystem",
-  },
 ];
 
 export function ToolsSettingsPanel() {
   const { enabledTools, setToolEnabled } = useSystemSettings();
 
   const nativeTools = TOOL_DEFINITIONS.filter((t) => t.category === "native");
-  const ecosystemTools = TOOL_DEFINITIONS.filter((t) => t.category === "ecosystem");
 
   const renderToolCard = (tool: ToolItemDef) => {
     const isEnabled = enabledTools[tool.key];
@@ -194,22 +159,6 @@ export function ToolsSettingsPanel() {
         </div>
         <div className="tools-cards-grid">
           {nativeTools.map(renderToolCard)}
-        </div>
-      </section>
-
-      {/* Bloque 2: Herramientas de Aurora Synapse */}
-      <section className="tools-category-section">
-        <div className="tools-category-header">
-          <div className="tools-category-badge is-ecosystem">
-            <Icon name="synapse" />
-            <span>Aurora Synapse & Ecosistema</span>
-          </div>
-          <p className="tools-category-desc">
-            Integraciones inteligentes del ecosistema Aurora para descargas web multiconexión, extracción de galerías, super-resolución por IA y fondos en la nube.
-          </p>
-        </div>
-        <div className="tools-cards-grid">
-          {ecosystemTools.map(renderToolCard)}
         </div>
       </section>
     </div>

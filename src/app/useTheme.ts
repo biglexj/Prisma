@@ -85,6 +85,9 @@ const STORAGE_BG_VARIANT_KEY = "prisma_bg_variant";
 const STORAGE_BG_LIGHT_KEY = "prisma_bg_variant_light";
 const STORAGE_BG_DARK_KEY = "prisma_bg_variant_dark";
 const STORAGE_DYNAMIC_MUSIC_KEY = "prisma_dynamic_music_theme";
+const STORAGE_SYNAPSE_PALETTE_KEY = "prisma_synapse_music_palette";
+const SYNAPSE_PALETTE_EVENT = "prisma:synapse-music-palette";
+const SYNAPSE_THEME_EVENT = "prisma:synapse-theme";
 
 function defaultBgForSavedPreset(): BackgroundVariantId {
   return localStorage.getItem(STORAGE_PRESET_KEY) === "classic" ? "classic" : "aurora";
@@ -225,15 +228,29 @@ export function useTheme() {
 
   // Aplicar tokens adaptativos en tiempo real si hay música sonando y está activado
   useEffect(() => {
-    if (dynamicMusicTheme && activeMusicPalette) {
-      applyMusicPaletteTokens(activeMusicPalette, theme);
-    } else {
-      applyMusicPaletteTokens(null, theme);
-    }
+    const effectivePalette = dynamicMusicTheme && activeMusicPalette ? activeMusicPalette : null;
+    applyMusicPaletteTokens(effectivePalette, theme);
     publishFlyoutTheme();
+    try {
+      if (effectivePalette) {
+        localStorage.setItem(STORAGE_SYNAPSE_PALETTE_KEY, JSON.stringify(effectivePalette));
+      } else {
+        localStorage.removeItem(STORAGE_SYNAPSE_PALETTE_KEY);
+      }
+    } catch {
+      // Ignore storage errors
+    }
+    void emitTo("system_drop_zone", SYNAPSE_PALETTE_EVENT, effectivePalette).catch(() => {});
   }, [dynamicMusicTheme, activeMusicPalette, theme, resolvedTheme]);
 
-  useEffect(() => { publishFlyoutTheme(); }, [accentColor, backgroundVariant]);
+  useEffect(() => {
+    publishFlyoutTheme();
+    void emitTo("system_drop_zone", SYNAPSE_THEME_EVENT, {
+      mode: theme,
+      accent: accentColor,
+      bg: backgroundVariant,
+    }).catch(() => {});
+  }, [theme, resolvedTheme, accentColor, backgroundVariant]);
 
   useEffect(() => {
     const subscription = listen("prisma://flyout-request-state", publishFlyoutTheme);

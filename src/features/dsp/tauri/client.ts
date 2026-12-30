@@ -1,5 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
-import type { AudioDeviceItem, AudioEndpointInfo, DspConfig, GlobalPassthruStatus, MultiOutputConfig, MultiOutputDevice } from "../model/types";
+import type { AudioDeviceItem, AudioEndpointInfo, DspConfig, GlobalPassthruStatus, MultiOutputConfig, MultiOutputDevice, OutputLockConfig } from "../model/types";
 
 export const dspClient = {
   setDspConfig: (config: DspConfig) =>
@@ -27,6 +27,21 @@ export const dspClient = {
     invoke<MultiOutputConfig>("playback_set_multi_output_devices", { devices }),
   toggleMultiOutput: (enabled: boolean) =>
     invoke<MultiOutputConfig>("playback_toggle_multi_output", { enabled }),
+  getOutputLock: () =>
+    invoke<OutputLockConfig>("playback_get_output_lock"),
+  setOutputLock: (locked: boolean, deviceId?: string | null, deviceName?: string | null, allowOffline = false) =>
+    invoke<OutputLockConfig>("playback_set_output_lock", {
+      locked,
+      deviceId: deviceId ?? null,
+      deviceName: deviceName ?? null,
+      allowOffline,
+    }),
+  toggleOutputLock: () =>
+    invoke<OutputLockConfig>("playback_toggle_output_lock"),
+  setCurrentOutput: (deviceId: string | null) =>
+    invoke<void>("playback_set_current_output", { deviceId }),
+  getGlobalOutputLockShortcutError: () =>
+    invoke<string | null>("playback_get_global_output_lock_shortcut_error"),
   setSystemDefaultDevice: (deviceId: string) =>
     invoke<void>("playback_set_system_default_device", { deviceId }),
 };

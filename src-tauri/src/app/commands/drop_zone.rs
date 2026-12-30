@@ -22,7 +22,7 @@ pub fn drop_zone_is_active() -> bool {
 }
 
 /// Coloca la zona en el borde superior central del escritorio virtual.
-fn place(zone: &tauri::WebviewWindow, width: i32, height: i32) {
+fn place(zone: &tauri::WebviewWindow, width: i32, height: i32, orbital: bool) {
     let scale = zone.scale_factor().unwrap_or(1.0);
     let width = (width as f64 * scale).round() as i32;
     let height = (height as f64 * scale).round() as i32;
@@ -40,19 +40,35 @@ fn place(zone: &tauri::WebviewWindow, width: i32, height: i32) {
         x,
         y: top,
     }));
-    // Una región nativa recorta solo las esquinas inferiores; no depende de
-    // transparencias de WebView2 ni de una preferencia DWM no documentada.
+    // Una región nativa recorta la silueta de la ventana: semi-elipse orbital al
+    // arrastrar o bordes inferiores redondeados en vista de bóveda.
     #[cfg(windows)]
     if let Ok(hwnd) = zone.hwnd() {
-        use windows::Win32::Graphics::Gdi::{CombineRgn, CreateRectRgn, CreateRoundRectRgn, DeleteObject, SetWindowRgn, RGN_OR};
+        use windows::Win32::Graphics::Gdi::{
+            CombineRgn, CreateEllipticRgn, CreateRectRgn, CreateRoundRectRgn, DeleteObject,
+            SetWindowRgn, RGN_AND, RGN_OR,
+        };
         unsafe {
-            let radius = if height <= (3.0 * scale) as i32 { height * 2 } else { (32.0 * scale) as i32 };
-            let rounded = CreateRoundRectRgn(0, 0, width + 1, height + 1, radius, radius);
-            let top_edge = CreateRectRgn(0, 0, width, height / 2);
-            CombineRgn(rounded, rounded, top_edge, RGN_OR);
-            let _ = DeleteObject(top_edge);
-            if SetWindowRgn(windows::Win32::Foundation::HWND(hwnd.0), rounded, true) == 0 {
-                let _ = DeleteObject(rounded);
+            let region = if orbital && height > (3.0 * scale) as i32 {
+                let ellipse = CreateEllipticRgn(0, -height, width + 1, height + 1);
+                let clip = CreateRectRgn(0, 0, width + 1, height + 1);
+                CombineRgn(ellipse, ellipse, clip, RGN_AND);
+                let _ = DeleteObject(clip);
+                ellipse
+            } else {
+                let radius = if height <= (3.0 * scale) as i32 {
+                    height * 2
+                } else {
+                    (32.0 * scale) as i32
+                };
+                let rounded = CreateRoundRectRgn(0, 0, width + 1, height + 1, radius, radius);
+                let top_edge = CreateRectRgn(0, 0, width, height / 2);
+                CombineRgn(rounded, rounded, top_edge, RGN_OR);
+                let _ = DeleteObject(top_edge);
+                rounded
+            };
+            if SetWindowRgn(windows::Win32::Foundation::HWND(hwnd.0), region, true) == 0 {
+                let _ = DeleteObject(region);
             }
         }
     }
@@ -363,12 +379,12 @@ fn apply_zone_visibility(app: &AppHandle, force: bool) {
     };
 
     if desired {
-        place(&zone, ZONE_COLLAPSED.0, ZONE_COLLAPSED.1);
+        place(&zone, ZONE_COLLAPSED.0, ZONE_COLLAPSED.1, false);
         show_zone_no_activate(&zone);
     } else {
         ZONE_ACTIVE.store(false, Ordering::Relaxed);
         hide_zone(&zone);
-        place(&zone, ZONE_COLLAPSED.0, ZONE_COLLAPSED.1);
+        place(&zone, ZONE_COLLAPSED.0, ZONE_COLLAPSED.1, false);
         let _ = app.emit_to("system_drop_zone", VAULT_HIDE_EVENT, ());
     }
 }
@@ -462,7 +478,7 @@ pub fn place_at_startup(app: &AppHandle) {
         return;
     };
     let _ = zone.set_always_on_top(true);
-    place(&zone, ZONE_COLLAPSED.0, ZONE_COLLAPSED.1);
+    place(&zone, ZONE_COLLAPSED.0, ZONE_COLLAPSED.1, false);
     let own_hwnd = zone_hwnd_raw(&zone);
     if ZONE_HIDE_IN_FULLSCREEN.load(Ordering::Relaxed) {
         ZONE_FULLSCREEN_ACTIVE.store(is_fullscreen_app_active(own_hwnd), Ordering::Relaxed);
@@ -491,6 +507,7 @@ pub fn system_drop_zone_set_size(
     height: i32,
     background: Option<[u8; 4]>,
     focus: Option<bool>,
+    orbital: Option<bool>,
 ) -> Result<(), String> {
     if !ZONE_CURRENTLY_SHOWN.load(Ordering::Relaxed) {
         return Ok(());
@@ -499,12 +516,17 @@ pub fn system_drop_zone_set_size(
         return Ok(());
     };
     // Pintar tanto la ventana como WebView2 antes de exponer el área nueva.
-    // El fondo CSS por sí solo no cubre los fotogramas del redimensionado nativo.
-    if let Some([red, green, blue, _]) = background {
-        zone.set_background_color(Some(tauri::window::Color(red, green, blue, 255)))
+    // El alpha permite fondo transparente en la franja de puntos de música y sólido al abrir.
+    if let Some([red, green, blue, alpha]) = background {
+        zone.set_background_color(Some(tauri::window::Color(red, green, blue, alpha)))
             .map_err(|error| format!("No se pudo aplicar el fondo de Synapse: {error}"))?;
     }
-    place(&zone, width.clamp(100, 660), height.clamp(3, 420));
+    place(
+        &zone,
+        width.clamp(100, 660),
+        height.clamp(3, 420),
+        orbital.unwrap_or(false),
+    );
     // Al abrir por hover, Ctrl+V debe llegar a Synapse y no a la app anterior.
     // Durante un arrastre se conserva el foco del origen hasta soltar.
     if focus.unwrap_or(false) {
@@ -547,6 +569,54 @@ pub fn system_drop_zone_set_hide_in_fullscreen(
     }
     apply_zone_visibility(&app, false);
     Ok(())
+}
+
+/// Detecta si alguna aplicación externa (Spotify, navegador, etc.) está reproduciendo audio/vídeo en Windows.
+#[tauri::command]
+pub async fn system_external_media_playing() -> bool {
+    #[cfg(windows)]
+    {
+        tauri::async_runtime::spawn_blocking(|| {
+            use windows::Media::Control::{
+                GlobalSystemMediaTransportControlsSessionManager,
+                GlobalSystemMediaTransportControlsSessionPlaybackStatus,
+            };
+            let Ok(op) = GlobalSystemMediaTransportControlsSessionManager::RequestAsync() else {
+                return false;
+            };
+            let Ok(manager) = op.get() else {
+                return false;
+            };
+            let Ok(sessions) = manager.GetSessions() else {
+                return false;
+            };
+            let count = sessions.Size().unwrap_or(0);
+            for i in 0..count {
+                let Ok(session) = sessions.GetAt(i) else {
+                    continue;
+                };
+                if let Ok(app_id) = session.SourceAppUserModelId() {
+                    if app_id.to_string_lossy().to_ascii_lowercase().contains("prisma") {
+                        continue;
+                    }
+                }
+                if let Ok(info) = session.GetPlaybackInfo() {
+                    if info.PlaybackStatus().ok()
+                        == Some(GlobalSystemMediaTransportControlsSessionPlaybackStatus::Playing)
+                    {
+                        return true;
+                    }
+                }
+            }
+            false
+        })
+        .await
+        .unwrap_or(false)
+    }
+    #[cfg(not(windows))]
+    {
+        false
+    }
 }
 
 /// Carpeta de destino por defecto: las descargas del usuario, en una subcarpeta.

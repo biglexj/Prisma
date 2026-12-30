@@ -6,7 +6,7 @@ static GENERATION: AtomicU64 = AtomicU64::new(0);
 const LABEL: &str = "mobile-audio-toast";
 
 /// A desktop OSD, matching the in-app message without activating another window.
-pub(super) fn show(app: &AppHandle, message: String) {
+pub(crate) fn show(app: &AppHandle, message: String) {
     let generation = GENERATION.fetch_add(1, Ordering::SeqCst) + 1;
     let handle = app.clone();
     let _ = app.run_on_main_thread(move || {

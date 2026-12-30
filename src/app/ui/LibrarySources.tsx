@@ -61,23 +61,36 @@ function ModularSourceCard({
   const [busyPath, setBusyPath] = useState<string | null>(null);
   const paths = excluded ? (library.excludedFolderPaths || []) : library.folderPaths;
 
-  const loadCounts = useCallback(async () => {
+  const loadCounts = useCallback(async (isCancelled?: () => boolean) => {
+    if (paths.length === 0) {
+      setFolderSources([]);
+      setLoadingSources(false);
+      return;
+    }
     try {
       setLoadingSources(true);
       const res = excluded
         ? await customLibrariesGetExcludedFolders(library.id)
         : await customLibrariesGetFolders(library.id);
-      setFolderSources(res);
+      if (!isCancelled?.()) {
+        setFolderSources(res);
+      }
     } catch {
       // fallback
     } finally {
-      setLoadingSources(false);
+      if (!isCancelled?.()) {
+        setLoadingSources(false);
+      }
     }
-  }, [library.id, excluded]);
+  }, [library.id, excluded, paths.length]);
 
   useEffect(() => {
-    void loadCounts();
-  }, [loadCounts, paths.length, library.folderPaths.length, library.excludedFolderPaths?.length]);
+    let cancelled = false;
+    void loadCounts(() => cancelled);
+    return () => {
+      cancelled = true;
+    };
+  }, [loadCounts, library.folderPaths.length, library.excludedFolderPaths?.length]);
 
   const handleRescan = async (path: string) => {
     try {

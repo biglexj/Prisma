@@ -160,6 +160,14 @@
   padding-bottom: 24px;
 }
 
+.studio-shell[data-bento-density="intermediate"] .wallpapers-grid {
+  grid-template-columns: repeat(16, minmax(0, 1fr));
+}
+
+.studio-shell[data-bento-density="wide"] .wallpapers-grid {
+  grid-template-columns: repeat(20, minmax(0, 1fr));
+}
+
 .wallpaper-action-status {
   position: fixed;
   right: 32px;
@@ -175,6 +183,7 @@
 }
 
 @media (max-width: 1350px) {
+  .studio-shell[data-bento-density] .wallpapers-grid,
   .wallpapers-grid {
     grid-template-columns: repeat(8, minmax(0, 1fr));
     grid-auto-rows: 95px;
@@ -183,6 +192,7 @@
 }
 
 @media (max-width: 900px) {
+  .studio-shell[data-bento-density] .wallpapers-grid,
   .wallpapers-grid {
     grid-template-columns: repeat(4, minmax(0, 1fr));
     grid-auto-rows: 90px;
@@ -191,6 +201,7 @@
 }
 
 @media (max-width: 540px) {
+  .studio-shell[data-bento-density] .wallpapers-grid,
   .wallpapers-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     grid-auto-rows: 85px;

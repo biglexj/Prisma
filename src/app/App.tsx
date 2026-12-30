@@ -1,9 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { invoke } from "@tauri-apps/api/core";
-import { listen } from "@tauri-apps/api/event";
+import { invoke, isTauri } from "@tauri-apps/api/core";
+import { emit, listen } from "@tauri-apps/api/event";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { useTheme } from "./useTheme";
 import { isMobileAudioShortcut } from "../features/dsp/mobileAudioShortcut";
+import {
+  isOutputLockGlobalChord,
+  isOutputLockLocalShortcut,
+} from "../features/dsp/outputLockShortcut";
+import type { OutputLockConfig } from "../features/dsp/model/types";
 import { useSystemSettings } from "./useSystemSettings";
 
 import { HomeDashboard } from "../features/home/ui/HomeDashboard";
@@ -42,9 +47,6 @@ import type { CustomLibraryItem } from "../features/custom_libraries/model/types
 import { useCustomLibraries } from "../features/custom_libraries/hooks/useCustomLibraries";
 import { PrismaConvertView } from "../features/converter/ui/PrismaConvertView";
 import type { ConverterOpenRequest } from "../features/converter/model/types";
-import { LunaFetchView } from "../features/luna_fetch/ui/LunaFetchView";
-import { GalleryDlView } from "../features/gallery_dl/ui/GalleryDlView";
-import { PrismaUpscalerView } from "../features/prisma_upscaler/ui/PrismaUpscalerView";
 import { WallpapersView } from "../features/wallpapers/ui/WallpapersView";
 import { LiveWallpapersView } from "../features/wallpapers/ui/LiveWallpapersView";
 import { ScreenCaptureView } from "../features/screen_capture";
@@ -84,9 +86,6 @@ const VIEW_TITLES: Record<AppView, string> = {
   comparator: "Comparador Multimedia",
   equalizer: "Ecualizador & DSP",
   converter: "Convertidor Prisma",
-  luna_fetch: "Luna Fetch",
-  gallery_dl: "Gallery-DL",
-  prisma_upscaler: "Prisma Upscaler",
   wallpapers: "Wallpapers",
   live_wallpapers: "Fondos Vivos",
   duplicates: "Buscador de Duplicados",
@@ -95,7 +94,7 @@ const VIEW_TITLES: Record<AppView, string> = {
 
 function AppContent() {
   useNativeFileSources();
-  const { multiOutput, mobileAudioOutput } = useDsp();
+  const { multiOutput, mobileAudioOutput, outputLockShortcutError, toggleOutputLock } = useDsp();
   const [activeView, setActiveView] = useState<AppView>("home");
   const [converterRequest, setConverterRequest] = useState<ConverterOpenRequest | null>(null);
   const [isEqualizerModalOpen, setIsEqualizerModalOpen] = useState(false);
@@ -137,7 +136,7 @@ function AppContent() {
     lightBackgroundVariant, darkBackgroundVariant,
     dynamicMusicTheme, setDynamicMusicTheme, applyMusicPalette, isMusicPaletteActive,
   } = useTheme();
-  const { confirmDeletion, sidebarDensity, auroraWallpapersEnabled } = useSystemSettings();
+  const { confirmDeletion, sidebarDensity, bentoGridDensity, auroraWallpapersEnabled } = useSystemSettings();
   // El atajo global del capturador vive en el backend: se consulta al arrancar
   // para conocer el estado real y transferir la preferencia heredada.
   useCaptureShortcut();
@@ -182,6 +181,53 @@ function AppContent() {
     if (mobileAudioOutput.error) showGlobalFavToast(mobileAudioOutput.error);
   }, [mobileAudioOutput.error, showGlobalFavToast]);
 
+  useEffect(() => {
+    const onOutputLockShortcut = (event: KeyboardEvent) => {
+      const target = event.target;
+      if (
+        target instanceof HTMLElement &&
+        target.closest("input, textarea, select, [contenteditable]:not([contenteditable='false'])")
+      ) {
+        return;
+      }
+      const matchesLocal = isOutputLockLocalShortcut(event);
+      const matchesGlobalFallback =
+        isOutputLockGlobalChord(event) && (!isTauri() || outputLockShortcutError !== null);
+      if (!matchesLocal && !matchesGlobalFallback) return;
+      event.preventDefault();
+      event.stopPropagation();
+      void toggleOutputLock().then((next) => {
+        if (!next) return;
+        showGlobalFavToast(
+          next.locked
+            ? `🔒 Salida bloqueada: ${next.deviceName ?? "salida actual"}`
+            : "🔓 Salida de audio desbloqueada",
+        );
+      });
+    };
+    window.addEventListener("keydown", onOutputLockShortcut, true);
+    return () => window.removeEventListener("keydown", onOutputLockShortcut, true);
+  }, [outputLockShortcutError, showGlobalFavToast, toggleOutputLock]);
+
+  useEffect(() => {
+    if (!isTauri()) return;
+    const unlistenLockChanged = listen<OutputLockConfig>("prisma://output-lock-changed", (event) => {
+      const next = event.payload;
+      showGlobalFavToast(
+        next.locked
+          ? `🔒 Salida bloqueada: ${next.deviceName ?? "salida actual"}`
+          : "🔓 Salida de audio desbloqueada",
+      );
+    });
+    const unlistenLockError = listen<string>("prisma://output-lock-error", (event) => {
+      showGlobalFavToast(event.payload);
+    });
+    return () => {
+      void unlistenLockChanged.then((unlisten) => unlisten());
+      void unlistenLockError.then((unlisten) => unlisten());
+    };
+  }, [showGlobalFavToast]);
+
 
 
   // Sincronización del tema dinámico reactivo global con la pista en reproducción activa:
@@ -199,6 +245,15 @@ function AppContent() {
   useEffect(() => {
     applyMusicPalette(currentAudioPath ? currentAlbumPalette : null);
   }, [currentAudioPath, currentAlbumPalette, applyMusicPalette]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem("prisma_audio_playing", isAudioPlaying ? "1" : "0");
+    } catch {
+      // Ignore storage access errors
+    }
+    void emit("prisma:audio-playing", isAudioPlaying).catch(() => {});
+  }, [isAudioPlaying]);
 
   useEffect(() => {
     // Un elemento de la bóveda flotante enviado al teléfono.
@@ -1280,6 +1335,7 @@ function AppContent() {
     <div
       className={`studio-shell ${isCinemaMode ? "is-cinema-mode" : ""}`}
       data-sidebar-density={sidebarDensity}
+      data-bento-density={bentoGridDensity}
     >
       {!isCinemaMode ? (
         <AppSidebar
@@ -1307,6 +1363,22 @@ function AppContent() {
             </div>
 
             <div className="workspace-header-actions">
+              {(mobileAudioOutput.status.enabled || multiOutput.config.enabled) ? (
+                <button
+                  type="button"
+                  className="header-status-pill"
+                  onClick={() => navigateToView("equalizer")}
+                  title="Abrir Ecualizador & Salidas de audio"
+                >
+                  <span className="header-status-dot" aria-hidden="true" />
+                  <span>
+                    {mobileAudioOutput.status.enabled
+                      ? `${mobileAudioOutput.status.transport === "usb" ? "USB" : "Wi-Fi"} · Teléfono`
+                      : "Salidas múltiples"}
+                  </span>
+                </button>
+              ) : null}
+
               <div className="header-search">
                 <Icon name={searchIcon} />
                 <input
@@ -1632,9 +1704,6 @@ function AppContent() {
               }}
             />
           ) : null}
-          {activeView === "luna_fetch" ? <LunaFetchView onNavigate={navigateToView} /> : null}
-          {activeView === "gallery_dl" ? <GalleryDlView onNavigate={navigateToView} /> : null}
-          {activeView === "prisma_upscaler" ? <PrismaUpscalerView onNavigate={navigateToView} /> : null}
           {activeView === "wallpapers" ? <WallpapersView /> : null}
           {activeView === "live_wallpapers" ? <LiveWallpapersView /> : null}
           {activeView === "screen_capture" ? <ScreenCaptureView /> : null}

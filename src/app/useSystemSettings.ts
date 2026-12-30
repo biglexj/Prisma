@@ -6,6 +6,7 @@ import { emit, listen } from "@tauri-apps/api/event";
 
 export type QuickLookShortcutMode = "space" | "alt_space" | "shift_space" | "disabled";
 export type SidebarDensity = "compact" | "standard" | "intermediate" | "comfortable";
+export type BentoGridDensity = "standard" | "intermediate" | "wide";
 export type ProgressBarStyle =
   | "wavy"
   | "classic"
@@ -54,11 +55,13 @@ export const DEFAULT_ENABLED_TOOLS: EnabledToolsConfig = {
 
 interface SystemSettings {
   quickLookShortcut: QuickLookShortcutMode;
+  quickLookWrapNavigation: boolean;
   autostart: boolean;
   minimizeToTray: boolean;
   confirmDeletion: boolean;
   progressBarStyle: ProgressBarStyle;
   sidebarDensity: SidebarDensity;
+  bentoGridDensity: BentoGridDensity;
   auroraOnlineServicesEnabled: boolean;
   auroraLyricsEnabled: boolean;
   auroraWallpapersEnabled: boolean;
@@ -74,6 +77,8 @@ interface SystemSettings {
   systemDropZoneEnabled: boolean;
   /** Ocultar automáticamente la barra Synapse cuando haya una app o juego en pantalla completa. */
   systemDropZoneHideInFullscreen: boolean;
+  /** Mostrar efecto de corriente de puntos en la franja superior Synapse cuando suena música. */
+  systemDropZoneMusicStripEffect: boolean;
   /** Carpeta donde se copian los archivos soltados en la zona del sistema. */
   systemDropZoneFolder: string;
   enabledTools: EnabledToolsConfig;
@@ -85,11 +90,13 @@ const TAURI_SYNC_EVENT = "prisma:settings-sync";
 
 const DEFAULT_SETTINGS: SystemSettings = {
   quickLookShortcut: "space",
+  quickLookWrapNavigation: false,
   autostart: false,
   minimizeToTray: true,
   confirmDeletion: true,
   progressBarStyle: "wavy",
   sidebarDensity: "standard",
+  bentoGridDensity: "standard",
   auroraOnlineServicesEnabled: false,
   auroraLyricsEnabled: false,
   auroraWallpapersEnabled: false,
@@ -101,6 +108,7 @@ const DEFAULT_SETTINGS: SystemSettings = {
   screenRecordingFolder: "",
   systemDropZoneEnabled: true,
   systemDropZoneHideInFullscreen: true,
+  systemDropZoneMusicStripEffect: false,
   systemDropZoneFolder: "",
   enabledTools: DEFAULT_ENABLED_TOOLS,
 };
@@ -138,11 +146,12 @@ function notifySettingsChanged(newSettings?: SystemSettings) {
  * almacenamiento local en vez de usar el gancho: así funciona aunque la ventana
  * principal esté en la bandeja.
  */
-export function loadDropZonePreferences(): { enabled: boolean; hideInFullscreen: boolean; folder: string } {
+export function loadDropZonePreferences(): { enabled: boolean; hideInFullscreen: boolean; musicStripEffect: boolean; folder: string } {
   const stored = loadStoredSettings();
   return {
     enabled: stored.systemDropZoneEnabled !== false,
     hideInFullscreen: stored.systemDropZoneHideInFullscreen !== false,
+    musicStripEffect: stored.systemDropZoneMusicStripEffect === true,
     folder: stored.systemDropZoneFolder || "",
   };
 }
@@ -163,6 +172,9 @@ export function useSystemSettings({ initializeBackend = true }: { initializeBack
         if (stored.quickLookShortcut) {
           await invoke("quick_look_set_shortcut", { shortcut: stored.quickLookShortcut }).catch(() => {});
         }
+        await invoke("quick_look_set_wrap_navigation", {
+          enabled: stored.quickLookWrapNavigation === true,
+        }).catch(() => {});
         if (typeof stored.minimizeToTray === "boolean") {
           await invoke("set_minimize_to_tray", { enabled: stored.minimizeToTray }).catch(() => {});
         }
@@ -198,11 +210,13 @@ export function useSystemSettings({ initializeBackend = true }: { initializeBack
           setSettings((prev) => {
             const synced: SystemSettings = {
               quickLookShortcut: stored.quickLookShortcut ?? prev.quickLookShortcut,
+              quickLookWrapNavigation: stored.quickLookWrapNavigation ?? prev.quickLookWrapNavigation,
               autostart: effectiveAutostart,
               minimizeToTray: stored.minimizeToTray ?? prev.minimizeToTray,
               confirmDeletion: stored.confirmDeletion ?? prev.confirmDeletion,
               progressBarStyle: stored.progressBarStyle ?? prev.progressBarStyle,
               sidebarDensity: stored.sidebarDensity ?? prev.sidebarDensity,
+              bentoGridDensity: stored.bentoGridDensity ?? prev.bentoGridDensity,
               ...resolveEcosystemServices(stored),
               videoSnapshotFolder: stored.videoSnapshotFolder ?? prev.videoSnapshotFolder,
               videoSnapshotFormat: stored.videoSnapshotFormat ?? prev.videoSnapshotFormat,
@@ -213,6 +227,8 @@ export function useSystemSettings({ initializeBackend = true }: { initializeBack
               systemDropZoneEnabled: stored.systemDropZoneEnabled ?? prev.systemDropZoneEnabled,
               systemDropZoneHideInFullscreen:
                 stored.systemDropZoneHideInFullscreen ?? prev.systemDropZoneHideInFullscreen,
+              systemDropZoneMusicStripEffect:
+                stored.systemDropZoneMusicStripEffect ?? prev.systemDropZoneMusicStripEffect,
               systemDropZoneFolder: stored.systemDropZoneFolder ?? prev.systemDropZoneFolder,
               enabledTools: stored.enabledTools ?? prev.enabledTools,
             };
@@ -273,6 +289,20 @@ export function useSystemSettings({ initializeBackend = true }: { initializeBack
     }
   }, []);
 
+  const setQuickLookWrapNavigation = useCallback(async (enabled: boolean) => {
+    try {
+      await invoke("quick_look_set_wrap_navigation", { enabled });
+      setSettings((prev) => {
+        const next = { ...prev, quickLookWrapNavigation: enabled };
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
+        notifySettingsChanged(next);
+        return next;
+      });
+    } catch (err) {
+      console.error("Error al configurar navegación circular de Quick Look:", err);
+    }
+  }, []);
+
   const setAutostart = useCallback(async (enabled: boolean) => {
     try {
       await invoke("autostart_set", { enabled });
@@ -322,6 +352,15 @@ export function useSystemSettings({ initializeBackend = true }: { initializeBack
   const setSidebarDensity = useCallback((density: SidebarDensity) => {
     setSettings((prev) => {
       const next = { ...prev, sidebarDensity: density };
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
+      notifySettingsChanged(next);
+      return next;
+    });
+  }, []);
+
+  const setBentoGridDensity = useCallback((density: BentoGridDensity) => {
+    setSettings((prev) => {
+      const next = { ...prev, bentoGridDensity: density };
       localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
       notifySettingsChanged(next);
       return next;
@@ -427,6 +466,15 @@ export function useSystemSettings({ initializeBackend = true }: { initializeBack
     void invoke("system_drop_zone_set_hide_in_fullscreen", { enabled }).catch(() => {});
   }, []);
 
+  const setSystemDropZoneMusicStripEffect = useCallback((enabled: boolean) => {
+    setSettings((prev) => {
+      const next = { ...prev, systemDropZoneMusicStripEffect: enabled };
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
+      notifySettingsChanged(next);
+      return next;
+    });
+  }, []);
+
   const setSystemDropZoneFolder = useCallback((folder: string) => {
     setSettings((prev) => {
       const next = { ...prev, systemDropZoneFolder: folder };
@@ -439,11 +487,13 @@ export function useSystemSettings({ initializeBackend = true }: { initializeBack
   return {
     isLoaded,
     quickLookShortcut: settings.quickLookShortcut,
+    quickLookWrapNavigation: settings.quickLookWrapNavigation === true,
     autostart: settings.autostart,
     minimizeToTray: settings.minimizeToTray,
     confirmDeletion: settings.confirmDeletion,
     progressBarStyle: settings.progressBarStyle,
     sidebarDensity: settings.sidebarDensity,
+    bentoGridDensity: settings.bentoGridDensity || "standard",
     auroraOnlineServicesEnabled: settings.auroraOnlineServicesEnabled,
     auroraLyricsEnabled: settings.auroraLyricsEnabled,
     auroraWallpapersEnabled: settings.auroraWallpapersEnabled,
@@ -455,14 +505,17 @@ export function useSystemSettings({ initializeBackend = true }: { initializeBack
     screenRecordingFolder: settings.screenRecordingFolder || "",
     systemDropZoneEnabled: settings.systemDropZoneEnabled !== false,
     systemDropZoneHideInFullscreen: settings.systemDropZoneHideInFullscreen !== false,
+    systemDropZoneMusicStripEffect: settings.systemDropZoneMusicStripEffect === true,
     systemDropZoneFolder: settings.systemDropZoneFolder || "",
     enabledTools: settings.enabledTools,
     setQuickLookShortcut,
+    setQuickLookWrapNavigation,
     setAutostart,
     setMinimizeToTray,
     setConfirmDeletion,
     setProgressBarStyle,
     setSidebarDensity,
+    setBentoGridDensity,
     setAuroraOnlineServicesEnabled,
     setAuroraLyricsEnabled,
     setAuroraWallpapersEnabled,
@@ -472,6 +525,7 @@ export function useSystemSettings({ initializeBackend = true }: { initializeBack
     setScreenRecordingFolder,
     setSystemDropZoneEnabled,
     setSystemDropZoneHideInFullscreen,
+    setSystemDropZoneMusicStripEffect,
     setSystemDropZoneFolder,
     setToolEnabled,
   };

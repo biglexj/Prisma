@@ -6,20 +6,31 @@ use std::sync::{Arc, Mutex};
 use std::time::Instant;
 use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindowBuilder};
 
+fn trace_enabled() -> bool {
+    static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ENABLED.get_or_init(|| std::env::var_os("PRISMA_QL_TRACE").is_some())
+}
+
 macro_rules! ql_log {
     ($($arg:tt)*) => {{
-        if let Ok(mut f) = std::fs::OpenOptions::new()
-            .create(true).append(true)
-            .open("D:\\Proyectos\\biglexj\\Prisma\\test\\hook_trace.log")
-        {
-            let _ = writeln!(f, "[QL-Service] {}", format!($($arg)*));
+        if trace_enabled() {
+            if let Ok(mut f) = std::fs::OpenOptions::new()
+                .create(true).append(true)
+                .open("D:\\Proyectos\\biglexj\\Prisma\\test\\hook_trace.log")
+            {
+                let _ = writeln!(f, "[QL-Service] {}", format!($($arg)*));
+            }
         }
     }};
 }
 
 use super::keyboard_hook::{is_preview_open, set_preview_open, start_hook, TriggerEvent};
 use super::model::{QuickLookMediaType, QuickLookPayload};
-use super::shell_selection::{get_active_selection_info, get_foreground_selection_info, foreground_selection_source, SelectionInfo};
+use super::pipe_server::{self, PipeCommand};
+use super::shell_selection::{
+    foreground_selection_source, get_active_selection_info, get_foreground_selection_info,
+    poll_foreground_selection, ForegroundSelectionPoll, SelectionInfo,
+};
 
 pub const DETACHED_LABEL_PREFIX: &str = "quicklook-extra";
 const MAX_DETACHED_INSTANCES: u32 = 10;
@@ -37,6 +48,7 @@ pub struct QuickLookState {
     current_payload: Arc<Mutex<Option<QuickLookPayload>>>,
     is_comparing: Arc<AtomicBool>,
     is_pinned: Arc<AtomicBool>,
+    wrap_navigation: Arc<AtomicBool>,
 }
 
 impl QuickLookState {
@@ -53,6 +65,7 @@ impl QuickLookState {
             current_payload: Arc::new(Mutex::new(None)),
             is_comparing: Arc::new(AtomicBool::new(false)),
             is_pinned: Arc::new(AtomicBool::new(false)),
+            wrap_navigation: Arc::new(AtomicBool::new(false)),
         }
     }
 
@@ -77,6 +90,15 @@ impl QuickLookState {
 
     pub fn is_pinned(&self) -> bool {
         self.is_pinned.load(Ordering::SeqCst)
+    }
+
+    pub fn set_wrap_navigation(&self, enabled: bool) {
+        self.wrap_navigation.store(enabled, Ordering::SeqCst);
+        ql_log!("Navegación circular QuickLook: {}", enabled);
+    }
+
+    pub fn is_wrap_navigation(&self) -> bool {
+        self.wrap_navigation.load(Ordering::SeqCst)
     }
 
     pub fn init(&self) {
@@ -113,6 +135,85 @@ impl QuickLookState {
         });
 
         start_hook(callback);
+
+        let pipe_state = self.clone();
+        pipe_server::start(Arc::new(move |cmd| match cmd {
+            PipeCommand::Toggle(path) => pipe_state.handle_pipe_toggle(&path),
+            PipeCommand::Switch(path) => pipe_state.handle_pipe_switch(&path),
+        }));
+    }
+
+    fn paths_match(a: &str, b: &Path) -> bool {
+        let ca = a.strip_prefix(r"\\?\").unwrap_or(a);
+        let b_str = b.to_string_lossy();
+        let cb = b_str.strip_prefix(r"\\?\").unwrap_or(&b_str);
+        #[cfg(windows)]
+        {
+            ca.eq_ignore_ascii_case(cb)
+        }
+        #[cfg(not(windows))]
+        {
+            ca == cb
+        }
+    }
+
+    pub fn handle_pipe_toggle(&self, path: &Path) {
+        if self.is_comparing.load(Ordering::SeqCst) {
+            return;
+        }
+        let path_str = path.to_string_lossy();
+        let clean = path_str.strip_prefix(r"\\?\").unwrap_or(&path_str);
+        let clean_path = Path::new(clean);
+        if is_preview_open() && !self.is_pinned.load(Ordering::SeqCst) {
+            let same = self
+                .current_path
+                .lock()
+                .ok()
+                .and_then(|g| g.clone())
+                .is_some_and(|cur| Self::paths_match(&cur, clean_path));
+            if same {
+                self.hide();
+                return;
+            }
+        }
+        if let Some(folder_info) = resolve_folder_selection(clean_path) {
+            let primary = folder_info.primary_path.clone();
+            let idx = folder_info.index;
+            let total = folder_info.total;
+            *self.current_selection.lock().unwrap() = Some(folder_info);
+            if total > 1 {
+                self.show_file_path_with_selection(&primary, Some(idx), Some(total), true);
+            } else {
+                self.show_file_path_with_selection(&primary, None, None, true);
+            }
+        } else {
+            *self.current_selection.lock().unwrap() = None;
+            self.show_file_path_with_selection(clean_path, None, None, true);
+        }
+    }
+
+    pub fn handle_pipe_switch(&self, path: &Path) {
+        if !is_preview_open()
+            || self.is_comparing.load(Ordering::SeqCst)
+            || self.is_pinned.load(Ordering::SeqCst)
+        {
+            return;
+        }
+        let path_str = path.to_string_lossy();
+        let clean = path_str.strip_prefix(r"\\?\").unwrap_or(&path_str);
+        let clean_path = Path::new(clean);
+        if !clean_path.exists() {
+            return;
+        }
+        let info = SelectionInfo {
+            primary_path: clean_path.to_path_buf(),
+            index: 1,
+            total: 1,
+            all_paths: vec![clean_path.to_path_buf()],
+        };
+        let revision = self.preview_revision.load(Ordering::SeqCst);
+        let source = foreground_selection_source();
+        self.handle_selection_update(revision, source, info);
     }
 
     pub fn restore_prisma(&self) {
@@ -323,21 +424,27 @@ impl QuickLookState {
                     continue;
                 }
 
-                // El foco está en Explorer o en el Escritorio
+                // El foco está en Explorer, Escritorio o RustyFiles
                 outside_count = 0;
-                let info_opt = get_foreground_selection_info();
-                if info_opt.is_none() {
-                    // El usuario hizo clic en un punto vacío en Explorer o Escritorio (sin selección)
-                    empty_count += 1;
-                    if empty_count >= 3 {
-                        ql_log!("Cerrando QuickLook: clic en punto vacío en Explorer (empty_count={})", empty_count);
-                        state.hide();
-                        break;
+                match poll_foreground_selection() {
+                    ForegroundSelectionPoll::Empty => {
+                        // El usuario hizo clic en un punto vacío (sin selección)
+                        empty_count += 1;
+                        if empty_count >= 3 {
+                            ql_log!("Cerrando QuickLook: clic en punto vacío (empty_count={})", empty_count);
+                            state.hide();
+                            break;
+                        }
                     }
-                } else if let Some(info) = info_opt {
-                    // El usuario seleccionó otro archivo (clic en otra imagen/archivo o flechas)
-                    empty_count = 0;
-                    state.handle_selection_update(revision, source, info);
+                    ForegroundSelectionPoll::Unavailable => {
+                        // RustyFiles gestiona la selección por pipe sin state_api: mantener abierta la vista previa.
+                        empty_count = 0;
+                    }
+                    ForegroundSelectionPoll::Selected(info) => {
+                        // El usuario seleccionó otro archivo (clic en otra imagen/archivo o flechas)
+                        empty_count = 0;
+                        state.handle_selection_update(revision, source, info);
+                    }
                 }
             }
         });
@@ -455,10 +562,10 @@ impl QuickLookState {
             };
 
             let total = sel.total;
-            let new_idx = if forward {
-                if sel.index >= total { 1 } else { sel.index + 1 }
-            } else {
-                if sel.index <= 1 { total } else { sel.index - 1 }
+            let wrap = self.is_wrap_navigation();
+            let new_idx = match next_selection_index(sel.index, total, forward, wrap) {
+                Some(idx) => idx,
+                None => return false,
             };
 
             sel.index = new_idx;
@@ -507,9 +614,15 @@ impl QuickLookState {
                     }
                 }
             }
-            let detached = self.detached_payloads.lock().unwrap();
-            for label in detached.keys() {
-                if let Some(w) = self.app_handle.get_webview_window(label) {
+            let detached_labels: Vec<String> = self
+                .detached_payloads
+                .lock()
+                .unwrap()
+                .keys()
+                .cloned()
+                .collect();
+            for label in detached_labels {
+                if let Some(w) = self.app_handle.get_webview_window(&label) {
                     if let Ok(hwnd) = w.hwnd() {
                         if effective_fg.0 == hwnd.0 || fg.0 == hwnd.0 {
                             return true;
@@ -857,6 +970,23 @@ fn resolve_media_size(
     }
 }
 
+fn next_selection_index(current_index: usize, total: usize, forward: bool, wrap: bool) -> Option<usize> {
+    if total <= 1 {
+        return None;
+    }
+    if forward {
+        if current_index >= total {
+            if wrap { Some(1) } else { None }
+        } else {
+            Some(current_index + 1)
+        }
+    } else if current_index <= 1 {
+        if wrap { Some(total) } else { None }
+    } else {
+        Some(current_index - 1)
+    }
+}
+
 fn selection_update_is_current(open: bool, requested: u32, current: u32, source: Option<isize>, foreground: Option<isize>) -> bool {
     open && requested == current && source.is_some() && source == foreground
 }
@@ -867,7 +997,24 @@ fn selection_watch_is_current(open: bool, requested: u32, current: u32, follows_
 
 #[cfg(test)]
 mod selection_watch_tests {
-    use super::{selection_update_is_current, selection_watch_is_current};
+    use super::{next_selection_index, selection_update_is_current, selection_watch_is_current};
+
+    #[test]
+    fn step_selection_respects_wrap_navigation_flag() {
+        // Sin navegación circular (por defecto): se detiene en los extremos.
+        assert_eq!(next_selection_index(1, 3, true, false), Some(2));
+        assert_eq!(next_selection_index(3, 3, true, false), None);
+        assert_eq!(next_selection_index(1, 3, false, false), None);
+        assert_eq!(next_selection_index(2, 3, false, false), Some(1));
+
+        // Con navegación circular activa: vuelve al inicio o al final.
+        assert_eq!(next_selection_index(3, 3, true, true), Some(1));
+        assert_eq!(next_selection_index(1, 3, false, true), Some(3));
+
+        // Con un solo elemento o vacío nunca avanza.
+        assert_eq!(next_selection_index(1, 1, true, true), None);
+        assert_eq!(next_selection_index(0, 0, true, true), None);
+    }
     #[test]
     fn shell_watcher_does_not_close_or_replace_app_previews() {
         assert!(selection_watch_is_current(true, 1, 1, true));

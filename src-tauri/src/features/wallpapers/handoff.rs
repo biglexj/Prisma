@@ -21,6 +21,7 @@ struct Restore {
 
 impl WallpaperController {
     pub fn configure_handoff(&self, app: AppHandle, is_dev: bool) {
+        self.register_app_handle(app.clone());
         self.handoff.enabled.store(true, Ordering::SeqCst);
         self.handoff.running.store(true, Ordering::SeqCst);
         self.handoff.blocked.store(true, Ordering::SeqCst);
@@ -131,6 +132,7 @@ impl WallpaperController {
             if let Some(mut engine) = inner.engine.take() { engine.stop()?; drop(engine); }
             inner.compositor_enabled = false;
             inner.compositor_app = None;
+            inner.compositor_hwnd = None;
             inner.is_paused = false;
             (restore, inner.window.take())
         };

@@ -1,5 +1,6 @@
 pub mod dsp_engine;
 pub mod multi_output;
+pub mod output_lock;
 mod output_selection;
 #[cfg(target_os = "windows")]
 pub mod render_slot;
@@ -9,7 +10,9 @@ pub mod wasapi_passthru;
 
 use std::sync::{Arc, Mutex};
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant};
 use dsp_engine::DspParameters;
+pub use output_lock::OutputLockConfig;
 
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -52,9 +55,14 @@ pub struct PassthruService {
     route_restore: Mutex<Option<(String, String)>>,
     route_system_default: AtomicBool,
     multi_output: Mutex<MultiOutputConfig>,
+    output_lock: Mutex<OutputLockConfig>,
+    current_physical_output: Mutex<Option<String>>,
+    last_enforced_default: Mutex<Option<(String, Instant)>>,
     pub current_params: Arc<Mutex<DspParameters>>,
     #[cfg(target_os = "windows")]
     inner: Arc<Mutex<Option<wasapi_passthru::WasapiBridge>>>,
+    #[cfg(target_os = "windows")]
+    lock_guard: Mutex<Option<output_lock::OutputLockGuard>>,
 }
 
 impl PassthruService {
@@ -63,10 +71,170 @@ impl PassthruService {
             route_restore: Mutex::new(None),
             route_system_default: AtomicBool::new(true),
             multi_output: Mutex::new(MultiOutputConfig::default()),
+            output_lock: Mutex::new(OutputLockConfig::default()),
+            current_physical_output: Mutex::new(None),
+            last_enforced_default: Mutex::new(None),
             current_params: Arc::new(Mutex::new(DspParameters::default())),
             #[cfg(target_os = "windows")]
             inner: Arc::new(Mutex::new(None)),
+            #[cfg(target_os = "windows")]
+            lock_guard: Mutex::new(None),
         }
+    }
+
+    pub fn start_output_lock_guard(self: &Arc<Self>, app: tauri::AppHandle) {
+        #[cfg(target_os = "windows")]
+        {
+            if let Ok(mut guard) = self.lock_guard.lock() {
+                if guard.is_none() {
+                    match output_lock::OutputLockGuard::start(Arc::clone(self), app) {
+                        Ok(instance) => *guard = Some(instance),
+                        Err(err) => eprintln!("[Prisma OutputLock] {err}"),
+                    }
+                }
+            }
+        }
+        #[cfg(not(target_os = "windows"))]
+        {
+            let _ = app;
+        }
+    }
+
+    pub fn shutdown(&self) {
+        #[cfg(target_os = "windows")]
+        {
+            if let Ok(mut guard) = self.lock_guard.lock() {
+                if let Some(mut instance) = guard.take() {
+                    instance.stop();
+                }
+            }
+        }
+        let _ = self.stop();
+    }
+
+    pub fn get_output_lock(&self) -> OutputLockConfig {
+        self.output_lock
+            .lock()
+            .map_or_else(|_| OutputLockConfig::default(), |cfg| cfg.clone())
+    }
+
+    pub fn set_current_physical_output(&self, device_id: Option<String>) {
+        if let Ok(mut current) = self.current_physical_output.lock() {
+            *current = device_id;
+        }
+    }
+
+    pub fn set_output_lock(
+        &self,
+        locked: bool,
+        device_id: Option<String>,
+        device_name: Option<String>,
+        allow_offline: bool,
+    ) -> Result<OutputLockConfig, String> {
+        if !locked {
+            let next = OutputLockConfig::default();
+            if let Ok(mut cfg) = self.output_lock.lock() {
+                *cfg = next.clone();
+            }
+            if let Ok(mut last) = self.last_enforced_default.lock() {
+                *last = None;
+            }
+            return Ok(next);
+        }
+
+        let endpoints = Self::list_endpoints()?;
+        let requested_id = device_id.as_deref().filter(|id| !id.trim().is_empty());
+        let requested_is_online = requested_id
+            .is_some_and(|id| endpoints.iter().any(|ep| !ep.is_virtual && ep.id == id));
+
+        let next = if allow_offline && requested_id.is_some() && !requested_is_online {
+            OutputLockConfig {
+                locked: true,
+                device_id: requested_id.map(str::to_string),
+                device_name: device_name.filter(|name| !name.trim().is_empty()),
+            }
+        } else {
+            let current_physical = self
+                .current_physical_output
+                .lock()
+                .ok()
+                .and_then(|id| id.clone());
+            #[cfg(target_os = "windows")]
+            let active_render = self
+                .inner
+                .lock()
+                .ok()
+                .and_then(|guard| guard.as_ref().and_then(|b| b.render_id.clone()));
+            #[cfg(not(target_os = "windows"))]
+            let active_render: Option<String> = None;
+
+            let target = output_lock::resolve_lock_target(
+                &endpoints,
+                requested_id,
+                current_physical.as_deref(),
+                active_render.as_deref(),
+            )?;
+            OutputLockConfig {
+                locked: true,
+                device_id: Some(target.id),
+                device_name: Some(target.name),
+            }
+        };
+
+        if let Ok(mut cfg) = self.output_lock.lock() {
+            *cfg = next.clone();
+        }
+        let _ = self.enforce_output_lock();
+        Ok(next)
+    }
+
+    pub fn toggle_output_lock(&self) -> Result<OutputLockConfig, String> {
+        let currently_locked = self.get_output_lock().locked;
+        self.set_output_lock(!currently_locked, None, None, false)
+    }
+
+    pub fn enforce_output_lock(&self) -> Result<bool, String> {
+        #[cfg(target_os = "windows")]
+        {
+            let lock = self.get_output_lock();
+            if lock.active_locked_id().is_none() {
+                return Ok(false);
+            }
+            let (bridge_running, active_capture_id) = self
+                .inner
+                .lock()
+                .ok()
+                .map_or((false, None), |guard| match guard.as_ref() {
+                    Some(bridge) => (bridge.is_running(), bridge.capture_id.clone()),
+                    None => (false, None),
+                });
+            let endpoints = Self::list_endpoints()?;
+            let Some(target_id) = output_lock::resolve_enforced_system_default(
+                &endpoints,
+                &lock,
+                self.route_system_default.load(Ordering::Relaxed),
+                bridge_running,
+                active_capture_id.as_deref(),
+            ) else {
+                return Ok(false);
+            };
+            {
+                let mut last = self
+                    .last_enforced_default
+                    .lock()
+                    .map_err(|e| e.to_string())?;
+                if let Some((prev_id, prev_time)) = last.as_ref() {
+                    if *prev_id == target_id && prev_time.elapsed() < Duration::from_millis(150) {
+                        return Ok(false);
+                    }
+                }
+                *last = Some((target_id.clone(), Instant::now()));
+            }
+            Self::set_system_default_endpoint(&target_id)?;
+            Ok(true)
+        }
+        #[cfg(not(target_os = "windows"))]
+        Ok(false)
     }
 
     pub fn set_dsp_params(&self, params: DspParameters) {
@@ -203,7 +371,13 @@ impl PassthruService {
                 let mut route = self.route_restore.lock().map_err(|e| e.to_string())?;
                 if let Some((capture, restore)) = route.as_ref() {
                     if endpoints.iter().any(|ep| ep.id == *capture && ep.is_default) {
-                        if let Some(output) = endpoints.iter().find(|ep| ep.id == *restore && !ep.is_virtual) {
+                        let lock = self.get_output_lock();
+                        let locked_output = lock
+                            .active_locked_id()
+                            .and_then(|id| endpoints.iter().find(|ep| ep.id == id && !ep.is_virtual));
+                        if let Some(output) = locked_output
+                            .or_else(|| endpoints.iter().find(|ep| ep.id == *restore && !ep.is_virtual))
+                        {
                             Self::set_system_default_endpoint(&output.id)?;
                         }
                     }
@@ -256,6 +430,7 @@ impl PassthruService {
     }
 
     pub fn stop(&self) -> Result<(), String> {
+        self.route_system_default.store(false, Ordering::SeqCst);
         #[cfg(target_os = "windows")]
         {
             let mut guard = self.inner.lock().map_err(|e| e.to_string())?;
@@ -264,7 +439,14 @@ impl PassthruService {
             if let Some((capture, restore)) = route.as_ref() {
                 let endpoints = Self::list_endpoints()?;
                 if endpoints.iter().any(|ep| ep.id == *capture && ep.is_default) {
-                    if let Some(output) = endpoints.iter().find(|ep| ep.id == *restore && !ep.is_virtual).or_else(|| endpoints.iter().find(|ep| !ep.is_virtual)) {
+                    let lock = self.get_output_lock();
+                    let locked_output = lock
+                        .active_locked_id()
+                        .and_then(|id| endpoints.iter().find(|ep| ep.id == id && !ep.is_virtual));
+                    if let Some(output) = locked_output
+                        .or_else(|| endpoints.iter().find(|ep| ep.id == *restore && !ep.is_virtual))
+                        .or_else(|| endpoints.iter().find(|ep| !ep.is_virtual))
+                    {
                         Self::set_system_default_endpoint(&output.id)?;
                         *route = None;
                     }

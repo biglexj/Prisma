@@ -75,7 +75,17 @@ export function MobileAudioOutputSelector() {
       </label>}
       <div className="mobile-audio-device">
         <div><strong>{status.device?.name ?? automaticPhone?.deviceName ?? galleryName}</strong>
-          <span role="status">{!mobile.desktopAvailable ? "Disponible en Prisma de escritorio" : status.enabled ? LABELS[status.connection] : status.device || automaticPhone ? "Listo para conectar" : phones.length > 1 ? "Elige un teléfono" : "Buscando en Synapse…"}</span></div>
+          <span role="status">
+            {!mobile.desktopAvailable
+              ? "Disponible en Prisma de escritorio"
+              : status.enabled
+                ? `${LABELS[status.connection]}${status.connection === "connected" && status.transport && status.transport !== "off" ? ` · ${status.transport === "usb" ? "USB" : "Wi-Fi"}` : ""}`
+                : status.device || automaticPhone
+                  ? "Listo para conectar (USB o Wi-Fi)"
+                  : phones.length > 1
+                    ? "Elige un teléfono"
+                    : "Buscando en USB / Synapse…"}
+          </span></div>
         <button type="button" role="switch" aria-checked={status.enabled} disabled={busy || !mobile.desktopAvailable}
           onClick={() => void mobile.toggle()}>{status.enabled ? "Desactivar" : "Activar"}</button>
       </div>

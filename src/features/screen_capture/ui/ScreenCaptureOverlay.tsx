@@ -16,6 +16,7 @@ import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { save } from "@tauri-apps/plugin-dialog";
 import { Icon } from "../../../shared/ui/Icon";
 import { CaptureAnnotationBar } from "./components/CaptureAnnotationBar";
+import { CaptureContextMenu } from "./components/CaptureContextMenu";
 import { CaptureSelectionBar } from "./components/CaptureSelectionBar";
 import { drawAnnotation } from "./utils/annotationDrawing";
 import { annotationShapeRect } from "./utils/annotationGeometry";
@@ -70,6 +71,7 @@ export function ScreenCaptureOverlay() {
   // Selector de color / Cuentagotas y retroalimentación Toast
   const [hoveredColor, setHoveredColor] = useState<{ hex: string; rgb: string; x: number; y: number } | null>(null);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const [contextMenu, setContextMenu] = useState<{ x: number; y: number } | null>(null);
   // Cuenta atrás antes de empezar a grabar (3, 2, 1).
   // Título de la ventana seleccionada: sirve para seguirla durante la grabación.
   const windowTitleRef = useRef<string | null>(null);
@@ -936,8 +938,16 @@ export function ScreenCaptureOverlay() {
   );
 
   const handlePointerDownSelecting = (e: React.PointerEvent) => {
+    if (e.button === 2) return;
+    if (contextMenu) {
+      if (!(e.target as HTMLElement).closest(".capture-context-menu")) {
+        setContextMenu(null);
+      }
+      return;
+    }
     if (phase !== "selecting") return;
     if ((e.target as HTMLElement).closest(".capture-floating-toolbar")) return;
+    if ((e.target as HTMLElement).closest(".capture-context-menu")) return;
     if ((e.target as HTMLElement).closest(".capture-target-box")) return;
     if (mode === "eyedropper") return;
     if (mode !== "rect" && mode !== "freeform") return;
@@ -1182,8 +1192,13 @@ export function ScreenCaptureOverlay() {
   };
 
   const handleClickSelecting = async (e: React.MouseEvent) => {
+    if (contextMenu) {
+      setContextMenu(null);
+      return;
+    }
     if (phase !== "selecting") return;
     if ((e.target as HTMLElement).closest(".capture-floating-toolbar")) return;
+    if ((e.target as HTMLElement).closest(".capture-context-menu")) return;
     if ((e.target as HTMLElement).closest(".capture-resize-handle")) return;
 
     if (mode === "eyedropper") {
@@ -1525,6 +1540,12 @@ export function ScreenCaptureOverlay() {
       onLostPointerCapture={handlePointerUpSelecting}
       onClick={handleClickSelecting}
       onWheel={handleWheel}
+      onContextMenu={(e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        if (countdown !== null) return;
+        setContextMenu({ x: e.clientX, y: e.clientY });
+      }}
       role="presentation"
     >
       {snapshotUrl && (
@@ -1932,6 +1953,31 @@ export function ScreenCaptureOverlay() {
           <strong className="capture-countdown-number">{countdown}</strong>
           <span className="capture-countdown-label">La grabación empieza en…</span>
         </div>
+      )}
+
+      {/* Menú contextual propio del capturador (reemplaza el menú nativo de WebView2/Tauri) */}
+      {contextMenu && countdown === null && (
+        <CaptureContextMenu
+          x={contextMenu.x}
+          y={contextMenu.y}
+          phase={phase}
+          intent={session.intent}
+          mode={mode}
+          disabled={changingIntent || countdown !== null}
+          canUndo={historyIndex >= 0}
+          canRedo={historyIndex < annotations.length - 1}
+          canClear={annotations.length > 0}
+          onIntentChange={(intent) => void handleIntentChange(intent)}
+          onModeChange={handleSetMode}
+          onCopy={() => void handleCopy()}
+          onSaveAs={() => void handleSaveAs()}
+          onUndo={handleUndo}
+          onRedo={handleRedo}
+          onClear={handleClearAnnotations}
+          onRetrySelection={handleRetrySelection}
+          onCancel={() => void handleCancel()}
+          onClose={() => setContextMenu(null)}
+        />
       )}
 
       {/* Retroalimentación Toast Global (Fase 1 y Fase 2) */}

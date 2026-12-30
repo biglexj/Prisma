@@ -457,6 +457,49 @@
   gap: 8px;
 }
 
+.bento-density-options-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.bento-density-preview {
+  display: grid;
+  align-items: stretch;
+  gap: 3px;
+  width: 100%;
+  height: 36px;
+  border-radius: 8px;
+  padding: 5px;
+  background: var(--surface-container-highest);
+  transition: background-color 160ms ease;
+}
+
+.density-card.is-selected .bento-density-preview {
+  background: color-mix(in srgb, var(--primary) 14%, var(--surface-container-highest));
+}
+
+.bento-preview-standard {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.bento-preview-intermediate {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+.bento-preview-wide {
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+}
+
+.bento-preview-tile {
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--on-surface-variant) 38%, transparent);
+}
+
+.bento-preview-tile.is-accent {
+  background: var(--primary);
+}
+
 .density-card {
   display: flex;
   flex-direction: column;
@@ -1092,6 +1135,70 @@
   user-select: none;
 }
 
+.shortcut-row.is-interactive {
+  width: 100%;
+  border: 1px solid transparent;
+  border-bottom-color: var(--outline-variant);
+  background: transparent;
+  border-radius: 10px;
+  padding: 8px 10px;
+  text-align: left;
+  font: inherit;
+  cursor: pointer;
+  transition: background-color 0.16s ease, border-color 0.16s ease;
+}
+
+.shortcut-row.is-interactive:hover {
+  background: color-mix(in srgb, var(--surface-container-highest) 70%, transparent);
+  border-color: var(--outline-variant);
+}
+
+.shortcut-row.is-interactive.is-active {
+  background: color-mix(in srgb, var(--primary) 14%, transparent);
+  border-color: color-mix(in srgb, var(--primary) 45%, transparent);
+}
+
+.shortcut-row.is-interactive:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+
+.shortcut-row-label-wrap {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  flex-wrap: wrap;
+}
+
+.shortcut-row-label-wrap svg {
+  width: 15px;
+  height: 15px;
+  flex-shrink: 0;
+  color: var(--on-surface-variant);
+}
+
+.shortcut-row.is-interactive.is-active .shortcut-row-label-wrap svg {
+  color: var(--primary);
+}
+
+.shortcut-row-status {
+  font-size: 0.7rem;
+  font-weight: 700;
+  color: var(--on-surface-variant);
+  background: var(--surface-container-highest);
+  border: 1px solid var(--outline-variant);
+  border-radius: 999px;
+  padding: 1px 8px;
+  white-space: nowrap;
+}
+
+.shortcut-row.is-interactive.is-active .shortcut-row-status {
+  color: var(--primary);
+  background: color-mix(in srgb, var(--primary) 16%, transparent);
+  border-color: color-mix(in srgb, var(--primary) 40%, transparent);
+}
+
 .about-hero-card {
   display: flex;
   align-items: center;
@@ -1256,6 +1363,10 @@
   display: flex;
   flex-direction: column;
   gap: 10px;
+}
+
+.quicklook-extra-toggles {
+  margin-top: 12px;
 }
 
 .system-toggle-item {

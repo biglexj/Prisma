@@ -21,6 +21,8 @@ use app::commands::playback::{
     get_initial_file, global_passthru_get_status, global_passthru_list_endpoints,
     global_passthru_set_volume, global_passthru_toggle, playback_capabilities,
     playback_get_audio_devices, playback_get_multi_output, playback_get_global_multi_output_shortcut_error, playback_set_multi_output_devices,
+    playback_get_output_lock, playback_set_output_lock, playback_toggle_output_lock,
+    playback_set_current_output, playback_get_global_output_lock_shortcut_error,
     playback_toggle_multi_output, playback_load, playback_next, playback_pause, playback_previous,
     playback_resume, playback_seek, playback_set_audio_device, playback_set_dsp_config,
     playback_set_speed, playback_set_system_default_device, playback_set_volume,
@@ -53,6 +55,7 @@ use app::commands::quick_look::{
     autostart_get_status, autostart_set, get_minimize_to_tray, is_minimize_to_tray_enabled,
     quick_look_close_window, quick_look_edit_file, quick_look_get_current, quick_look_get_detached_payload,
     quick_look_hide, quick_look_open_detached, quick_look_open_in_main, quick_look_set_shortcut, quick_look_get_shortcut,
+    quick_look_set_wrap_navigation, quick_look_get_wrap_navigation,
     quick_look_set_size, quick_look_set_comparing, quick_look_set_pinned, quick_look_is_pinned, quick_look_show_file,
     quick_look_start_dragging, quick_look_get_position, quick_look_set_position, quick_look_step_selection,
     quick_look_toggle, quick_look_toggle_maximize, quick_look_is_maximized, set_minimize_to_tray,
@@ -62,7 +65,7 @@ use app::commands::renamer::{
     renamer_execute_batch, renamer_scan_folder, renamer_scan_paths, renamer_undo_batch, RenamerState,
 };
 use app::commands::ecosystem::{
-    ecosystem_app_launch, ecosystem_apps_state, ecosystem_root_path,
+    ecosystem_app_launch, ecosystem_apps_state, ecosystem_root_path, ecosystem_upscale_image,
 };
 use app::commands::synapse::{
     check_prisma_upscaler_engine, launch_gallery_dl, launch_luna_fetch, launch_prisma_upscaler,
@@ -111,6 +114,7 @@ use app::commands::screen_capture::{
 use app::commands::drop_zone::{
     drop_zone_copy_file, drop_zone_default_folder, drop_zone_is_active, drop_zone_pointer_inside, native_drag_mouse_contact_active,
     system_drop_zone_set_active, system_drop_zone_set_hide_in_fullscreen, system_drop_zone_set_size, system_drop_zone_set_visible,
+    system_external_media_playing,
     vault_add, vault_list, vault_log, vault_remove, vault_toggle_pin,
 };
 use app::commands::vault::VaultState;
@@ -370,7 +374,15 @@ pub fn run() {
                 .skip_initial_state("flyout")
                 .skip_initial_state("screen_capture_overlay")
                 .skip_initial_state("screen_capture_editor")
-                .with_denylist(&["quicklook", "flyout", "mobile-audio-toast", "screen_capture_overlay", "screen_capture_editor"])
+                .skip_initial_state(features::wallpapers::compositor::COMPOSITOR_LABEL)
+                .with_denylist(&[
+                    "quicklook",
+                    "flyout",
+                    "mobile-audio-toast",
+                    "screen_capture_overlay",
+                    "screen_capture_editor",
+                    features::wallpapers::compositor::COMPOSITOR_LABEL,
+                ])
                 .with_state_flags(StateFlags::SIZE | StateFlags::POSITION | StateFlags::MAXIMIZED)
                 .build(),
         )
@@ -379,6 +391,7 @@ pub fn run() {
         .manage(InitialSynapseSendState(std::sync::Mutex::new(initial_synapse_send_file)))
         .manage(RenamerState::default())
         .manage(app::commands::playback::GlobalMultiOutputShortcutStatus::default())
+        .manage(app::commands::playback::GlobalOutputLockShortcutStatus::default())
         .manage(std::sync::Arc::new(crate::infrastructure::media::passthru::PassthruService::new()))
         .setup(move |app| {
             // Si el arranque es interactivo (no autoinicio ni Quick Look),
@@ -430,6 +443,10 @@ pub fn run() {
                         *status = Some(message);
                     }
                 }
+                app.state::<std::sync::Arc<infrastructure::media::passthru::PassthruService>>()
+                    .inner()
+                    .start_output_lock_guard(app.handle().clone());
+                app::commands::playback::apply_output_lock_shortcut(app.handle());
             }
             let mut data_directory = app.path().app_data_dir()?;
             if let Some(root) = &handoff_diagnostics_root {
@@ -962,6 +979,11 @@ pub fn run() {
             playback_get_global_multi_output_shortcut_error,
             playback_set_multi_output_devices,
             playback_toggle_multi_output,
+            playback_get_output_lock,
+            playback_set_output_lock,
+            playback_toggle_output_lock,
+            playback_set_current_output,
+            playback_get_global_output_lock_shortcut_error,
             playback_set_audio_device,
             playback_set_system_default_device,
             smtc_update_playback,
@@ -1011,6 +1033,8 @@ pub fn run() {
             quick_look_show_file,
             quick_look_set_shortcut,
             quick_look_get_shortcut,
+            quick_look_set_wrap_navigation,
+            quick_look_get_wrap_navigation,
             quick_look_toggle_maximize,
             quick_look_is_maximized,
             quick_look_start_dragging,
@@ -1039,6 +1063,7 @@ pub fn run() {
             launch_prisma_upscaler,
             ecosystem_apps_state,
             ecosystem_app_launch,
+            ecosystem_upscale_image,
             ecosystem_root_path,
             check_prisma_upscaler_engine,
             upscale_image_native,
@@ -1135,6 +1160,7 @@ pub fn run() {
             system_drop_zone_set_size,
             system_drop_zone_set_visible,
             system_drop_zone_set_hide_in_fullscreen,
+            system_external_media_playing,
             drop_zone_default_folder,
             drop_zone_copy_file,
             drop_zone_is_active,
@@ -1190,7 +1216,7 @@ pub fn run() {
                 }
                 if let Some(relay) = app.try_state::<std::sync::Arc<features::audio_relay::AudioRelayService>>() { relay.shutdown(); }
                 let service = app.state::<std::sync::Arc<infrastructure::media::passthru::PassthruService>>();
-                let _ = service.stop();
+                service.shutdown();
             }
         });
 }

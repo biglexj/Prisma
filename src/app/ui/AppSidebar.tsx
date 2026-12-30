@@ -80,14 +80,6 @@ export function AppSidebar({
     })),
   ];
 
-  const isToolVisible = (key: keyof typeof enabledTools) => {
-    if (!enabledTools[key]) return false;
-    if (key === "wallpapers") {
-      return auroraWallpapersEnabled;
-    }
-    return true;
-  };
-
   const nativeToolItems: { key: keyof typeof enabledTools; item: SidebarItem }[] = [
     { key: "converter", item: { icon: "convert", label: "Conversor", view: "converter" } },
     { key: "renamer", item: { icon: "edit", label: "Renombrador", view: "renamer" } },
@@ -97,25 +89,13 @@ export function AppSidebar({
     { key: "live_wallpapers", item: { icon: "sparkles", label: "Fondos Vivos", view: "live_wallpapers" } },
   ];
 
-  const ecosystemToolItems: { key: keyof typeof enabledTools; item: SidebarItem }[] = [
-    { key: "luna_fetch", item: { icon: "download", label: "Luna Fetch", view: "luna_fetch" } },
-    { key: "gallery_dl", item: { icon: "layers", label: "Gallery-DL", view: "gallery_dl" } },
-    { key: "prisma_upscaler", item: { icon: "expand", label: "Upscaler IA", view: "prisma_upscaler" } },
-    {
-      key: "wallpapers",
-      item: { icon: "sparkles" as IconName, label: "Wallpapers", view: "wallpapers" },
-    },
-  ];
-
   const activeNativeTools = nativeToolItems
-    .filter(({ key }) => isToolVisible(key))
+    .filter(({ key }) => enabledTools[key])
     .map(({ item }) => item);
 
-  const activeEcosystemTools = ecosystemToolItems
-    .filter(({ key }) => isToolVisible(key))
-    .map(({ item }) => item);
-
-  const hasAnyTools = activeNativeTools.length > 0 || activeEcosystemTools.length > 0;
+  const activeOnlineItems: SidebarItem[] = auroraWallpapersEnabled
+    ? [{ icon: "globe", label: "Wallpapers", view: "wallpapers" }]
+    : [];
 
   return (
     <aside className={`music-sidebar density-${density}`} data-density={density}>
@@ -142,34 +122,11 @@ export function AppSidebar({
         <SidebarSection title="PRINCIPAL" items={principalItems} activeView={activeView} onNavigate={onNavigate} />
         <SidebarSection title="BIBLIOTECA" items={dynamicLibraryItems} activeView={activeView} onNavigate={onNavigate} />
         <SidebarSection title="COLECCIONES" items={collectionItems} activeView={activeView} onNavigate={onNavigate} />
-        {hasAnyTools && (
-          <section className="sidebar-section">
-            <span className="sidebar-section-title sidebar-copy">HERRAMIENTAS</span>
-            {activeNativeTools.map((item) => (
-              <SidebarItemButton
-                key={item.label}
-                item={item}
-                activeView={activeView}
-                onNavigate={onNavigate}
-              />
-            ))}
-            {activeNativeTools.length > 0 && activeEcosystemTools.length > 0 && (
-              <div
-                className="sidebar-tools-divider"
-                role="separator"
-                aria-label="Separador de herramientas del ecosistema"
-                title="Herramientas del Ecosistema Aurora"
-              />
-            )}
-            {activeEcosystemTools.map((item) => (
-              <SidebarItemButton
-                key={item.label}
-                item={item}
-                activeView={activeView}
-                onNavigate={onNavigate}
-              />
-            ))}
-          </section>
+        {activeNativeTools.length > 0 && (
+          <SidebarSection title="HERRAMIENTAS" items={activeNativeTools} activeView={activeView} onNavigate={onNavigate} />
+        )}
+        {activeOnlineItems.length > 0 && (
+          <SidebarSection title="ONLINE" items={activeOnlineItems} activeView={activeView} onNavigate={onNavigate} />
         )}
       </nav>
 
